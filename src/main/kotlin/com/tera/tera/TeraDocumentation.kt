@@ -202,7 +202,12 @@ object TeraDocumentation {
         }
         if (def.input.isNotEmpty()) section(sb, "Input:", "<code>${esc(def.input.joinToString(" or "))}</code> – other kinds of value are rejected when rendering")
         def.example?.let { section(sb, "Example:", "<code>${esc(it)}</code>") }
-        section(sb, "Source:", def.source?.let { "registered in Rust (${esc(it)})" } ?: "Tera built-in ${esc(ref.kind)}")
+        section(sb, "Source:", when (def.source) {
+            null -> "Tera built-in ${esc(ref.kind)}"
+            TeraMiniJinja.LARAVEL -> "Laravel for Rust template helper"
+            TeraMiniJinja.MINIJINJA -> "MiniJinja built-in ${esc(ref.kind)}"
+            else -> "registered in Rust (${esc(def.source)})"
+        })
         sb.append(DocumentationMarkup.SECTIONS_END)
         return sb.toString()
     }
@@ -370,6 +375,8 @@ class TeraDocumentationProvider : AbstractDocumentationProvider() {
             m.params.firstOrNull { it.range.startOffset == offset }?.let { return Described.Param(m, it) }
         }
         symbols.imports.firstOrNull { it.aliasRange.startOffset == offset }?.let { return Described.Import(it) }
+        // A Laravel view's helpers and variables are documented by TeraMiniJinjaIde, never from Tera's catalog.
+        if (TeraModes.isLaravel(file)) return null
         for (c in TeraComponentScanner.definitions(file.text)) {
             if (c.nameRange.startOffset == offset) return Described.Component(c)
             c.params.firstOrNull { it.range.startOffset == offset }?.let { return Described.ComponentAttribute(c, it) }
@@ -395,6 +402,7 @@ class TeraDocumentationProvider : AbstractDocumentationProvider() {
         if (file.viewProvider.baseLanguage != TeraLanguage) return null
         val here = file.viewProvider.getPsi(TeraLanguage) ?: return null
         val vFile = file.originalFile.virtualFile
+        val laravel = TeraModes.isLaravel(here)
 
         // Hovering a declaration itself.
         val symbols = TeraSymbolScanner.scan(here.text)
@@ -410,6 +418,9 @@ class TeraDocumentationProvider : AbstractDocumentationProvider() {
             c.params.firstOrNull { targetOffset in it.range.startOffset..it.range.endOffset }
                 ?.let { return here.findElementAt(it.range.startOffset) }
         }
+
+        // A Laravel view: MiniJinja's and Laravel's helpers, view data; nothing of Tera's catalog or components.
+        if (laravel) return TeraMiniJinjaIde.hasRef(here, targetOffset)?.let { here.findElementAt(it.range.startOffset) }
 
         // Hovering a built-in function, filter or test.
         TeraBuiltinRefs.at(here.text, targetOffset, TeraContexts.customBuiltins(file.project), versionOf(file))?.let { return here.findElementAt(it.token.range.startOffset) }
@@ -441,6 +452,7 @@ class TeraDocumentationProvider : AbstractDocumentationProvider() {
         val start = element.textRange?.startOffset ?: return null
         val file = element.containingFile ?: return null
         val text = file.text
+        if (TeraModes.isLaravel(file)) TeraMiniJinjaIde.documentation(file, start)?.let { return it }
         return when (val d = describe(file, start)) {
             is Described.Macro -> TeraDocumentation.macroHtml(text, d.macro, file.name)
             is Described.Param -> TeraDocumentation.paramHtml(text, d.macro, d.param, file.name)
@@ -465,6 +477,7 @@ class TeraDocumentationProvider : AbstractDocumentationProvider() {
         element ?: return null
         val start = element.textRange?.startOffset ?: return null
         val file = element.containingFile ?: return null
+        if (TeraModes.isLaravel(file)) TeraMiniJinjaIde.quickInfo(file, start)?.let { return it }
         return when (val d = describe(file, start)) {
             is Described.Macro -> "${file.name}: ${TeraDocumentation.signature(d.macro)}"
             is Described.Param -> {

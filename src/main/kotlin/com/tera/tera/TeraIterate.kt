@@ -186,6 +186,7 @@ abstract class TeraIterateIntention(private val kind: TeraSnippetKind) : Intenti
     }
 
     override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
+        if (TeraModes.isLaravel(file)) return false
         val (_, snippet) = snippet(project, editor, file) ?: return false
         title = "Tera: ${snippet.title}"
         return true

@@ -1,15 +1,28 @@
 <!-- Plugin Configuration File: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
 <idea-plugin>
     <id>com.creamgod45.tera.studio</id>
-    <name>Tera Template Studio</name>
+    <name>Tera &amp; MiniJinja Studio</name>
 
     <vendor url="https://github.com/creamgod45/tera">CreamGod45 Artifacts</vendor>
 
     <description><![CDATA[
         <p>
-          Editor support for <a href="https://keats.github.io/tera/">Tera</a> templates (<code>.tera</code>), the
-          template engine of Rust web projects (Rocket, Zola and others). Works with Tera 2 and Tera 1.
+          Editor support for the template engines of Rust web projects: <a href="https://keats.github.io/tera/">Tera</a>
+          (<code>.tera</code>; Rocket, Zola and others, Tera 2 and Tera 1) and <a href="https://docs.rs/minijinja">MiniJinja</a>,
+          the engine of Laravel for Rust views.
         </p>
+
+        <h3>Template modes</h3>
+        <ul>
+          <li>Each template is handled as Tera or as MiniJinja, detected per file; the two are kept apart, so a MiniJinja
+              view never gets Tera's built-ins or checks, and a Tera template never gets MiniJinja's</li>
+          <li>Laravel for Rust views (<code>resources/**/*.html</code> of a crate that depends on <code>laravel-rust</code>) open as
+              templates without any file type setting</li>
+          <li>Laravel's template helpers (<code>vite</code>, <code>route</code>, <code>csrf_field</code>, <code>old</code>,
+              <code>error</code>, <code>attributes</code>, …), MiniJinja's filters, tests and tags (<code>call</code>,
+              <code>with</code>, <code>from … import</code>), functions registered with <code>add_function</code>, view names such as
+              <code>layouts.app</code>, and the data handlers pass to <code>view(..)</code>: completion, hover, go to definition and checks</li>
+        </ul>
 
         <h3>Rust-aware</h3>
         <ul>
@@ -47,9 +60,13 @@
         <hr/>
 
         <p>
-          為 <a href="https://keats.github.io/tera/">Tera</a> 模板（<code>.tera</code>）提供編輯支援，支援 Tera 2 與 Tera 1。
+          為 Rust 網站的模板引擎提供編輯支援：<a href="https://keats.github.io/tera/">Tera</a>（<code>.tera</code>，支援 Tera 2 與 Tera 1）
+          與 <a href="https://docs.rs/minijinja">MiniJinja</a>（Laravel for Rust 的 view）。
         </p>
         <ul>
+          <li><b>模板模式</b>：每個模板依檔案判定為 Tera 或 MiniJinja，兩者互相隔離；Laravel for Rust 的 view 自動以模板開啟，提供
+              Laravel 輔助函式（<code>vite</code>、<code>route</code>、<code>csrf_field</code>、<code>old</code>……）、MiniJinja 的
+              filter／test／標籤、<code>add_function</code> 註冊的函式、<code>layouts.app</code> 形式的 view 名稱與 handler 傳入的資料</li>
           <li><b>Rust 感知</b>：變數、欄位與型別來自渲染模板的 Rust 程式碼；自訂 function／filter／test；從 Rust 字串開啟模板；
               模板根目錄可自動偵測或手動設定；沒有 Rust 型別的資料可用 JSON Schema 描述</li>
           <li><b>Tera 2 與 Tera 1</b>：依模板偵測版本；元件、型別檢查；可從 Tera 1 遷移到 Tera 2</li>
@@ -84,6 +101,11 @@
             implementationClass="com.tera.tera.TeraFileViewProviderFactory"/>
         <editorHighlighterProvider filetype="Tera Template"
             implementationClass="com.tera.tera.TeraEditorHighlighterProvider"/>
+
+        <!-- Laravel for Rust views (resources/**/*.html of a laravel-rust crate) open as templates, in Laravel mode -->
+        <fileTypeOverrider implementation="com.tera.tera.TeraLaravelFileTypeOverrider"/>
+        <annotator language="Tera" implementationClass="com.tera.tera.TeraMiniJinjaAnnotator"/>
+        <gotoDeclarationHandler implementation="com.tera.tera.TeraMiniJinjaGotoHandler"/>
 
         <!-- 文件类型：关联 .tera 扩展名 -->
         <fileType name="Tera Template"

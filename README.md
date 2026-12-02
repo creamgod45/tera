@@ -1,8 +1,15 @@
-# Tera for JetBrains IDEs
+# Tera & MiniJinja Studio
 
 User guide: [English](docs/USER-GUIDE.md) · [繁體中文](docs/USER-GUIDE.zh-TW.md) · [Changelog](CHANGELOG.md)
 
-Editor support for [Tera](https://github.com/Keats/tera) templates (`.tera`).
+Editor support for [Tera](https://github.com/Keats/tera) templates (`.tera`) and for the
+[MiniJinja](https://docs.rs/minijinja) views of [Laravel for Rust](https://laravel.com/rust/docs/templates).
+Formerly *Tera Template Studio*; the plugin ID (`com.creamgod45.tera.studio`) is unchanged.
+
+Each template is read in one of two **template modes**, decided per file: **Tera** (`.tera`, Zola sites, files mapped to
+the Tera file type) or **Laravel Rust (MiniJinja)** (`resources/**/*.html` of a crate that depends on `laravel-rust`). The
+two are kept apart: everything below about Tera never applies to a Laravel view, and the Laravel features never apply
+to a Tera template. See [Laravel for Rust views](#laravel-for-rust-views) and section 15 of the user guide.
 
 ## Editing templates
 
@@ -307,6 +314,21 @@ Zola renders `templates/*.html` with Tera. Register `*.html` under Settings → 
 the Tera version; in a project with a `zola.toml` the plugin then knows Zola's functions, filters and template variables
 (`page`, `section`, `term`, `config`, …) and finds components defined in `.html` files. See `docs/USER-GUIDE.md`, section
 14, and `examples/Zola`.
+
+### Laravel for Rust views
+
+A `.html` file under `resources/` of a crate that depends on `laravel-rust` opens as a template in the Laravel mode,
+with no file type setting. It gets Laravel's helpers (`vite`, `vite_react_refresh`, `route`, `url`, `csrf_field`,
+`csrf_token`, `session`, `error`, `old`, `head`, `attributes(..).merge(..)`, `vendor_asset`, `csp_nonce`, `feature`),
+filters (`date`, `for_humans`, `compact_for_humans`, `js`) and globals (`app_name`, `app_url`, `errors`, Inertia's `page`,
+`inertia`, `inertia_head`); MiniJinja's functions, filters, tests and tags (`call`, `with`, `from … import`, `autoescape`,
+`do`); functions registered with `add_function`/`add_filter`/`add_test`, with arguments from their doc comment; view names
+such as `layouts.app` and `billing::invoice`; the data handlers pass with `data! { .. }` and `.with_html(..)`; route names
+in `route("..")` and asset paths in `vite("..")`. Completion, hover, go to definition and checks (tag structure, unknown
+names, missing views) are MiniJinja's own. **Settings → Languages & Frameworks → Tera → Template mode** forces either
+mode. Implementation: `TeraMode.kt` (which mode a file is in), `TeraLaravel.kt` (views, names, what the Rust code
+registers), `TeraMiniJinja.kt` (catalog), `TeraMiniJinjaAnalysis.kt` (checks, completion, references) and
+`TeraMiniJinjaIde.kt` (IDE glue).
 
 ## Example: a request, review and statistics app
 

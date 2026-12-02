@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tera"
-version = "1.3.1"
+version = "1.4.0"
 
 repositories {
     mavenCentral()
@@ -67,6 +67,24 @@ intellijPlatform {
         }
 
         changeNotes = """
+            <h3>1.4.0</h3>
+            <p>The plugin is now <b>Tera &amp; MiniJinja Studio</b> (formerly Tera Template Studio): it adds MiniJinja, the engine of Laravel for Rust views.</p>
+            <ul>
+              <li><b>Template modes</b>: each template is handled as Tera or as MiniJinja, detected per file. The two are kept apart: Tera templates work exactly as before.</li>
+              <li><b>Laravel for Rust views</b> (<code>resources/**/*.html</code> of a <code>laravel-rust</code> crate) open as templates with no setup.</li>
+              <li>Laravel's helpers (<code>vite</code>, <code>route</code>, <code>csrf_field</code>, <code>old</code>, <code>error</code>, <code>attributes</code>, …), MiniJinja's filters, tests and tags, and functions registered with <code>add_function</code>: completion, hover and go to definition.</li>
+              <li>View names such as <code>layouts.app</code> resolve, complete and are checked; the data handlers pass to <code>view(..)</code> is completed.</li>
+            </ul>
+            <p>Settings → Languages &amp; Frameworks → Tera → Template mode can force either engine.</p>
+            <hr/>
+            <p>外掛更名為 <b>Tera &amp; MiniJinja Studio</b>（原 Tera Template Studio），新增 Laravel for Rust 所用的 MiniJinja 引擎。</p>
+            <ul>
+              <li><b>模板模式</b>：每個模板依檔案判定為 Tera 或 MiniJinja，兩者互相隔離，Tera 模板的行為完全不變。</li>
+              <li><b>Laravel for Rust 的 view</b>（<code>laravel-rust</code> crate 的 <code>resources/**/*.html</code>）不需設定即以模板開啟。</li>
+              <li>Laravel 輔助函式、MiniJinja 的 filter／test／標籤、<code>add_function</code> 註冊的函式：補全、懸停說明、跳到定義。</li>
+              <li><code>layouts.app</code> 形式的 view 名稱可解析、補全與檢查；handler 傳給 <code>view(..)</code> 的資料可補全。</li>
+            </ul>
+            <p>可在 Settings → Languages &amp; Frameworks → Tera → Template mode 強制使用其中一種引擎。</p>
             <h3>1.3.1</h3>
             <ul>
               <li><b>Zola sites</b>: components defined in <code>.html</code> templates are found, no more "Unknown component".</li>

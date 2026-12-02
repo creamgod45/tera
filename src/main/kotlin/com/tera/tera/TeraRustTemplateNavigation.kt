@@ -97,6 +97,15 @@ class TeraRustTemplateCompletionContributor : com.intellij.codeInsight.completio
         val typed = before.substring(open + 1)
 
         val project = parameters.editor.project ?: return
+        // A Laravel for Rust crate: view names (`users.index`) in `view("..")`, `assert_view_is("..")`, `route.view(.., "..")`.
+        if (TeraSettings.getInstance(project).state.mode != TeraMode.TERA.id) TeraLaravel.appOf(vFile)?.let { app ->
+            if (!Regex("""\b\w*view\w*\s*\([^()]*$""").containsMatchIn(before.substring(0, open))) return
+            val matcher = result.withPrefixMatcher(typed)
+            for ((name, file) in TeraLaravel.viewNames(project, app)) {
+                matcher.addElement(com.intellij.codeInsight.lookup.LookupElementBuilder.create(name).withIcon(TeraIcons.FILE).withTypeText(file.name, true))
+            }
+            return
+        }
         val roots = TeraTemplateRoots.roots(project, vFile)
         if (roots.isEmpty()) return
         val withExtension = writesExtensions(project, roots)

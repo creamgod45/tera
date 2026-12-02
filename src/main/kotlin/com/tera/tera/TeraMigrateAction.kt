@@ -56,7 +56,7 @@ class TeraMigrateIntention : IntentionAction {
     override fun startInWriteAction() = true
 
     override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean {
-        if (file !is TeraFile) return false
+        if (file !is TeraFile || TeraModes.isLaravel(file)) return false
         val text = file.text
         return TeraMigration.migrate(text, TeraContexts.customBuiltins(project)).text != text
     }

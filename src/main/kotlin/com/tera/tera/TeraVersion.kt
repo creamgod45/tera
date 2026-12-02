@@ -181,6 +181,12 @@ class TeraSettingsState {
     /** `auto`, `1` or `2`. */
     var version: String = "auto"
 
+    /**
+     * Template mode: `auto` (a Laravel for Rust view is MiniJinja, everything else Tera), `tera` (every template is Tera)
+     * or `laravel` (every template is a Laravel view). See [TeraMode].
+     */
+    var mode: String = "auto"
+
     /** In 1.x projects, point out constructs that Tera 2 removed or renamed. */
     var migrationHints: Boolean = true
 

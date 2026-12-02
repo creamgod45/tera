@@ -29,7 +29,7 @@ object TeraIndenter {
 
     private val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
     private val RAW_TEXT = setOf("pre", "textarea", "script", "style")
-    private val TERA_OPEN = setOf("for", "if", "block", "macro", "component", "filter", "raw")
+    private val TERA_OPEN = setOf("for", "if", "block", "macro", "component", "filter", "raw", "call", "with", "autoescape")
 
     fun lines(text: String): List<Line> {
         val events = mutableListOf<Event>()

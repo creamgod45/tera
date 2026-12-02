@@ -19,6 +19,8 @@ object TeraTemplateResolver {
     fun resolveAll(from: VirtualFile, name: String): List<VirtualFile> {
         val rel = name.trim().trimStart('/')
         if (rel.isEmpty()) return emptyList()
+        // A Laravel view names others the Laravel way (`layouts.app`, `billing::invoice`), from `resources/views`.
+        laravelApp(from)?.let { (project, app) -> return TeraLaravel.resolve(project, app, name.trim()) }
         // Roots chosen in Settings → Tera come first.
         com.intellij.openapi.project.ProjectLocator.getInstance().guessProjectForFile(from)?.let { project ->
             for (root in TeraTemplateRoots.manual(project)) {
@@ -42,8 +44,17 @@ object TeraTemplateResolver {
         return emptyList()
     }
 
+    /** The Laravel application of [from] when it is a view in Laravel mode. */
+    private fun laravelApp(from: VirtualFile): Pair<com.intellij.openapi.project.Project?, TeraLaravel.App>? {
+        val project = com.intellij.openapi.project.ProjectLocator.getInstance().guessProjectForFile(from)
+        if (project == null) return TeraLaravel.appOf(from)?.takeIf { it.isView(from) }?.let { null to it }
+        val info = TeraModes.forFile(project, from)
+        return if (info.mode == TeraMode.LARAVEL) info.app?.let { project to it } else null
+    }
+
     /** Template names usable in `import`/`extends`/`include`, relative to the nearest `templates` folder. */
     fun templateNames(from: VirtualFile): List<String> {
+        laravelApp(from)?.let { (project, app) -> return TeraLaravel.viewNames(project, app).map { it.first } }
         var root = from.parent ?: return emptyList()
         val manual = com.intellij.openapi.project.ProjectLocator.getInstance().guessProjectForFile(from)?.let { TeraTemplateRoots.manual(it) }.orEmpty()
         manual.firstOrNull { com.intellij.openapi.vfs.VfsUtilCore.isAncestor(it.dir, from, true) }?.let { root = it.dir }

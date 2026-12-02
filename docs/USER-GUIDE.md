@@ -1,16 +1,20 @@
-# Tera for JetBrains IDEs: user guide
+# Tera & MiniJinja Studio: user guide
 
 English | [繁體中文](USER-GUIDE.zh-TW.md)
 
 This guide shows what the plugin does for you while you write [Tera](https://github.com/Keats/tera) templates
-(`.tera`) and how to turn each feature on. Technical detail and the list of changes are in `README.md` and
+(`.tera`) and [Laravel for Rust](https://laravel.com/rust/docs/templates) views (MiniJinja), and how to turn each feature on.
+
+> **New name.** Up to 1.3.1 the plugin was called *Tera Template Studio*. Since 1.4.0 it is *Tera & MiniJinja Studio*,
+> because it also handles MiniJinja, the engine of Laravel for Rust views. The plugin ID is unchanged, so an installed copy
+> updates in place and keeps its settings. Laravel views are described in [section 15](#15-laravel-for-rust-views-template-modes). Technical detail and the list of changes are in `README.md` and
 `CHANGELOG.md`.
 
 ## 1. Install
 
 1. Build the plugin (`./gradlew buildPlugin`, JDK 21) or take `tera-<version>.zip` from a release.
 2. In the IDE: **Settings → Plugins → ⚙ → Install Plugin from Disk…**, choose the ZIP, restart the IDE.
-3. A local build replaces the installed plugin with the same ID (`com.tera.tera`). The version number may not change
+3. A local build replaces the installed plugin with the same ID (`com.creamgod45.tera.studio`). The version number may not change
    between two local builds, so restart fully after installing.
 
 **Another Tera plugin.** This plugin declares the original `Tera` plugin (`com.tera.tera`) as incompatible, because both register the `.tera` file type. If both are installed the IDE reports the conflict in **Settings → Plugins**; uninstall or disable one of them and restart.
@@ -38,6 +42,9 @@ Open a Rocket or Tera project and a template such as `templates/pages/detail.htm
 
 **Settings → Languages & Frameworks → Tera**
 
+- **Template mode**: which engine a template is read for (see [section 15](#15-laravel-for-rust-views-template-modes)).
+  *Detect* (the default) treats Laravel for Rust views as MiniJinja and every other template as Tera. *Tera for every
+  template* turns the Laravel mode off; *Laravel for Rust (MiniJinja) for every template* uses it everywhere.
 - **Tera version**: automatic, 1.x or 2.x. Automatic reads the nearest `Cargo.toml` (`tera`, or `rocket_dyn_templates`
   which means Tera 1), then `Cargo.lock`, and falls back to 2.x. The version decides the available filters, tests,
   functions and tags.
@@ -220,3 +227,68 @@ Once `zola.toml` (or an older `config.toml` next to `content/` and `templates/`)
 
 Shortcodes were removed in Zola 0.23; write them as components and call them as `{{ <callout kind="note"/> }}`. Tera syntax
 inside Markdown content has to be wrapped in `{% raw %}`. `examples/Zola` is a complete site that uses all of this.
+
+## 15. Laravel for Rust views (template modes)
+
+[Laravel for Rust](https://laravel.com/rust/docs/templates) renders its views with
+[MiniJinja](https://docs.rs/minijinja), not Tera. The two look alike but are different engines: different built-in
+functions and filters, different tags (`call`, `with`, `from … import`), positional arguments, and view names such as
+`layouts.app`. So the plugin reads every template in one of two **modes**:
+
+| Mode | Files | Handled by |
+|---|---|---|
+| Tera (and Zola) | `.tera` files, files you map to the Tera file type, Zola sites | the Tera part of the plugin (sections 4 to 14) |
+| Laravel Rust (MiniJinja) | `.html` files under `resources/` of a crate that depends on `laravel-rust` | the MiniJinja part, described here |
+
+The modes are kept apart. A Laravel view never gets Tera's built-ins, Tera 1/2 version checks, components, migration
+hints or quick fixes, and a Tera template never gets Laravel's helpers. A project can hold both: `templates/*.tera` stay
+Tera while `resources/views/*.html` are Laravel views. What both engines write the same way is shared: highlighting,
+blocks and `extends`, macros and `import`, folding, comments, Reformat Code, and the HTML, CSS and JavaScript around the tags.
+
+### Getting started
+
+1. Open the Laravel for Rust project. Its `Cargo.toml` has `laravel-rust = …` (directly, through `[workspace.dependencies]`,
+   or renamed with `package = "laravel-rust"`).
+2. Open a view such as `resources/views/welcome.html`. It opens as a template right away; no file type pattern is needed,
+   and plain `.html` files elsewhere stay HTML.
+3. To check the mode of a file, type `{{ ` : a Laravel view offers `vite`, `route`, `csrf_field`, …
+
+To turn the mode off, or to use it for every template, change **Settings → Languages & Frameworks → Tera → Template mode**.
+
+### What you get
+
+| Feature | Example |
+|---|---|
+| Laravel's helpers, with arguments and documentation | `{{ vite("resources/css/app.css") }}`, `{{ route("posts::show", post) }}`, `{{ csrf_field() }}`, `{{ old("email", user.email) }}`, `{% if error("email") %}`, `{{ session("status") }}`, `{{ head() }}`, `{{ url("/about") }}`, `{{ csp_nonce() }}`, `{{ vendor_asset(..) }}`, `{% if feature("x") %}` |
+| Laravel's filters | `created_at\|date("%b %-d")`, `\|for_humans`, `\|compact_for_humans`, `points\|js` |
+| Variables every view has | `app_name`, `app_url`, `errors`; in an Inertia root view `page`, `inertia`, `inertia_head` |
+| Component attributes | `attributes(attrs).` completes `merge`, `only`, `except`, `has`, `get` |
+| MiniJinja's built-ins | `range`, `dict`, `namespace`, `debug`; filters such as `selectattr`, `groupby`, `dictsort`, `tojson`; tests such as `defined`, `none`, `divisibleby`, `startingwith` |
+| MiniJinja's tags | `{% call %}`, `{% with %}`, `{% from "x" import a %}`, `{% autoescape %}`, `{% do %}`, `{% set %}…{% endset %}`, `{% break %}`/`{% continue %}`; `loop.cycle(..)`, `caller()`, `super()` |
+| Your own functions | functions, filters and tests added with `environment.add_function("cg_badge", badge)` (also in a package crate) are completed and documented; the arguments come from a doc comment such as ``/// `cg_badge(label, color=, size=)` `` or from the Rust signature. Cmd/Ctrl+click opens the Rust function. |
+| View names | `{% extends "layouts.app" %}`, `{% include "partials.nav" %}`, `billing::invoice` (a namespace; `resources/views/vendor/billing` and `views.namespace(..)` in Rust are read), or a path with its extension. Completed inside the string, Cmd/Ctrl+click opens the file, a missing view is an error (`ignore missing` is respected). |
+| Macros of other views | `{% import "components" as ui %}` then `ui.` completes the macros; `{% from "components" import button %}`; Cmd/Ctrl+click on `ui.button` opens the macro |
+| Data from the handler | for `view("showcase", data! { selected => .. }).with_html("color_picker", ..)` the view `showcase.html` completes `selected` and `color_picker` |
+| Routes and assets | inside `route("` the handlers of `src/http/handlers` are offered (`posts::show`), and Cmd/Ctrl+click opens the handler; inside `vite("` the files under `resources/` |
+| From Rust | in `view("users.index", ..)`, `assert_view_is("..")` or `route.view(.., "..")` the view names are completed, and Cmd/Ctrl+click or the gutter icon opens the view |
+
+### Checks
+
+- Tags: an end tag without its opening tag (`{% endif %}` inside a `{% for %}`), a block left open, `{% else %}` or
+  `{% elif %}` in the wrong place, `{% break %}` outside a loop, an unknown tag, an unclosed `{{` or `{%`.
+- Names (warnings): a filter, test or function that is neither MiniJinja's, Laravel's, the application's (`add_function`),
+  a macro of the view nor a variable; a macro that an imported view does not define. A Tera function such as `get_random`
+  is reported, because MiniJinja does not have it.
+- Views (errors): `extends`, `include`, `import` or `from` naming a view that does not exist.
+- The content of `{% raw %}…{% endraw %}` (for example Vue or Alpine markup) is not checked.
+
+### Limits of the Laravel mode
+
+- Variables passed by handlers are found by reading the Rust code as text: `data! { .. }` keys and `.with_html("..", ..)`
+  in the same statement as `view("..")`. They have names but no types, and a missing one is not reported, because data can
+  also be shared by middleware.
+- A layout does not get the variables of the views that extend it.
+- Route names are taken from the public functions under `src/http/handlers`, not from the route table, so a handler
+  without a route is offered too.
+- The catalogs were checked against laravel-rust 0.1.4 and minijinja 2.24. Functions a package adds through its service
+  provider are known when the package's code is in the project (for example a workspace crate).
