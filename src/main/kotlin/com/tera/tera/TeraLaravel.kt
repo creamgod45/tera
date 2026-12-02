@@ -275,7 +275,16 @@ object TeraLaravel {
         var i = open + 1
         while (i < statement.length) {
             val c = statement[i]
-            if (inString) { if (c == '\\') { segment.append(c); i++ } else if (c == '"') inString = false; segment.append(c); i++; continue }
+            if (inString) {
+                segment.append(c)
+                when {
+                    // An escape keeps the character after it, so `\"` does not end the string.
+                    c == '\\' -> { statement.getOrNull(i + 1)?.let(segment::append); i++ }
+                    c == '"' -> inString = false
+                }
+                i++
+                continue
+            }
             when (c) {
                 '"' -> { inString = true; segment.append(c) }
                 '(', '{', '[' -> { depth++; segment.append(c) }

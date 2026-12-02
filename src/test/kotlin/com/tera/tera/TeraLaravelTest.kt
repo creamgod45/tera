@@ -123,6 +123,19 @@ class TeraLaravelTest : BasePlatformTestCase() {
         assertTrue(errors.toString(), errors.none { it.contains("layouts.site") || it.contains("'button'") })
     }
 
+    fun testDataKeysSkipEscapedQuotesAndCommasInStrings() {
+        val statement = "data! { title => \"say \\\"hi, there\\\"\", count, items => vec![\"a, b\"], last => 1 })"
+        assertEquals(listOf("title", "count", "items", "last"), TeraLaravel.dataKeys(statement))
+    }
+
+    fun testViewNamesCannotLeaveTheViewsDirectory() {
+        for (name in listOf("../../secret.html", "a/../b.html", "../x", "/etc/passwd.html", "")) {
+            assertNull(name, TeraLaravel.relativePath(name))
+        }
+        assertEquals("users/index.html", TeraLaravel.relativePath("users.index"))
+        assertEquals("users/index.html", TeraLaravel.relativePath("users/index.html"))
+    }
+
     fun testFunctionsTheApplicationRegistersAreKnownWithTheirArguments() {
         app()
         val registered = TeraLaravel.index(project).registered
