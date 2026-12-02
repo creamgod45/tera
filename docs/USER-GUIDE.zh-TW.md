@@ -1,15 +1,20 @@
-# Tera for JetBrains IDEs 使用者手冊
+# Tera & MiniJinja Studio 使用者手冊
 
 [English](USER-GUIDE.md) | 繁體中文
 
-本手冊說明撰寫 [Tera](https://github.com/Keats/tera) 模板（`.tera`）時，這個外掛能幫你做什麼，以及怎麼使用每項功能。
+本手冊說明撰寫 [Tera](https://github.com/Keats/tera) 模板（`.tera`）與 [Laravel for Rust](https://laravel.com/rust/docs/templates)
+的 view（MiniJinja）時，這個外掛能幫你做什麼，以及怎麼使用每項功能。
+
+> **外掛更名。** 1.3.1 以前外掛名為 *Tera Template Studio*，自 1.4.0 起改名為 *Tera & MiniJinja Studio*，因為它也支援
+> Laravel for Rust 使用的 MiniJinja 引擎。外掛 ID 沒有改變，已安裝的外掛會直接更新並保留設定。Laravel 的 view 請見
+> [第 15 節](#15-laravel-for-rust-的-view模板模式)。
 技術細節與變更清單請見 `README.md` 和 `CHANGELOG.md`。
 
 ## 1. 安裝
 
 1. 自行建置外掛（`./gradlew buildPlugin`，需要 JDK 21），或使用發行版的 `tera-<版本>.zip`。
 2. 在 IDE 裡：**Settings → Plugins → ⚙ → Install Plugin from Disk…**，選擇 ZIP，然後重啟 IDE。
-3. 本機建置的外掛會覆蓋同 ID（`com.tera.tera`）的已安裝外掛。兩次本機建置的版本號可能相同，所以安裝後請完整重啟 IDE。
+3. 本機建置的外掛會覆蓋同 ID（`com.creamgod45.tera.studio`）的已安裝外掛。兩次本機建置的版本號可能相同，所以安裝後請完整重啟 IDE。
 
 **另一個 Tera 外掛**：本外掛宣告與原本的 `Tera` 外掛（`com.tera.tera`）不相容，因為兩者都註冊 `.tera` 檔案類型。兩者同時安裝時，IDE 會在 **Settings → Plugins** 回報衝突；請移除或停用其中一個，然後重啟。
 
@@ -36,6 +41,9 @@
 
 **Settings → Languages & Frameworks → Tera**
 
+- **Template mode（模板模式）**：模板要用哪一種引擎解讀（見[第 15 節](#15-laravel-for-rust-的-view模板模式)）。預設的
+  *Detect*（自動偵測）會把 Laravel for Rust 的 view 當成 MiniJinja，其餘模板當成 Tera；*Tera for every template* 關閉
+  Laravel 模式；*Laravel for Rust (MiniJinja) for every template* 則讓所有模板都使用 Laravel 模式。
 - **Tera version（版本）**：自動、1.x 或 2.x。自動模式會讀最近的 `Cargo.toml`（`tera`，或代表 Tera 1 的
   `rocket_dyn_templates`），再讀 `Cargo.lock`，都沒有就用 2.x。版本決定可用的 filter、test、function 和標籤。
 - **Template roots（模板根目錄）**：一行一個目錄，相對於專案或絕對路徑。解析模板名稱時（`extends`、`include`、`import`，以及
@@ -200,3 +208,63 @@ IDE 專案，或接受它們也被當成 Tera 上色。
 
 Zola 0.23 移除了 shortcode；請改寫成元件，用 `{{ <callout kind="note"/> }}` 呼叫。Markdown 內容裡的 Tera 語法要用
 `{% raw %}` 包起來。`examples/Zola` 是用到上述所有功能的完整範例站。
+
+## 15. Laravel for Rust 的 view（模板模式）
+
+[Laravel for Rust](https://laravel.com/rust/docs/templates) 用 [MiniJinja](https://docs.rs/minijinja) 渲染 view，而不是
+Tera。兩者寫法很像，但是不同的引擎：內建函式與 filter 不同、標籤不同（`call`、`with`、`from … import`）、參數可以用位置
+傳入，view 名稱也寫成 `layouts.app`。因此外掛會用兩種**模式**之一來讀每個模板：
+
+| 模式 | 檔案 | 由誰處理 |
+|---|---|---|
+| Tera（含 Zola） | `.tera` 檔、你對應到 Tera 檔案類型的檔案、Zola 網站 | 外掛的 Tera 部分（第 4 到 14 節） |
+| Laravel Rust（MiniJinja） | 依賴 `laravel-rust` 的 crate 裡，`resources/` 底下的 `.html` | 外掛的 MiniJinja 部分，即本節 |
+
+兩種模式互相隔離。Laravel 的 view 不會套用 Tera 的內建函式、Tera 1／2 版本檢查、元件、遷移提示或快速修正；Tera 模板也
+不會出現 Laravel 的輔助函式。同一個專案可以兩者並存：`templates/*.tera` 維持 Tera，`resources/views/*.html` 則是
+Laravel 的 view。兩種引擎寫法相同的部分會共用：語法上色、block 與 `extends`、巨集與 `import`、摺疊、註解、Reformat Code，
+以及標籤周圍的 HTML、CSS、JavaScript。
+
+### 開始使用
+
+1. 打開 Laravel for Rust 專案，它的 `Cargo.toml` 裡有 `laravel-rust = …`（直接寫、透過 `[workspace.dependencies]`，或用
+   `package = "laravel-rust"` 改名都可以）。
+2. 打開像 `resources/views/welcome.html` 的 view，它會直接以模板開啟，不需要設定檔案類型；其他位置的一般 `.html` 仍是 HTML。
+3. 想確認檔案目前的模式，輸入 `{{ `：Laravel 的 view 會出現 `vite`、`route`、`csrf_field` 等選項。
+
+要關閉這個模式，或讓所有模板都使用它，請到 **Settings → Languages & Frameworks → Tera → Template mode** 調整。
+
+### 提供的功能
+
+| 功能 | 範例 |
+|---|---|
+| Laravel 輔助函式（含參數與說明） | `{{ vite("resources/css/app.css") }}`、`{{ route("posts::show", post) }}`、`{{ csrf_field() }}`、`{{ old("email", user.email) }}`、`{% if error("email") %}`、`{{ session("status") }}`、`{{ head() }}`、`{{ url("/about") }}`、`{{ csp_nonce() }}`、`{{ vendor_asset(..) }}`、`{% if feature("x") %}` |
+| Laravel 的 filter | `created_at\|date("%b %-d")`、`\|for_humans`、`\|compact_for_humans`、`points\|js` |
+| 每個 view 都有的變數 | `app_name`、`app_url`、`errors`；Inertia 根 view 另有 `page`、`inertia`、`inertia_head` |
+| 元件屬性 | `attributes(attrs).` 會補全 `merge`、`only`、`except`、`has`、`get` |
+| MiniJinja 內建 | `range`、`dict`、`namespace`、`debug`；filter 如 `selectattr`、`groupby`、`dictsort`、`tojson`；test 如 `defined`、`none`、`divisibleby`、`startingwith` |
+| MiniJinja 標籤 | `{% call %}`、`{% with %}`、`{% from "x" import a %}`、`{% autoescape %}`、`{% do %}`、`{% set %}…{% endset %}`、`{% break %}`／`{% continue %}`；`loop.cycle(..)`、`caller()`、`super()` |
+| 你自己註冊的函式 | 用 `environment.add_function("cg_badge", badge)` 加入的函式、filter、test（套件 crate 裡的也算）都有補全與說明；參數取自 ``/// `cg_badge(label, color=, size=)` `` 這類文件註解，或 Rust 函式簽名。Cmd/Ctrl+點擊會開啟 Rust 函式。 |
+| view 名稱 | `{% extends "layouts.app" %}`、`{% include "partials.nav" %}`、`billing::invoice`（命名空間，會讀取 `resources/views/vendor/billing` 與 Rust 裡的 `views.namespace(..)`），或含副檔名的路徑。字串內有補全，Cmd/Ctrl+點擊開啟檔案，找不到 view 會報錯（尊重 `ignore missing`）。 |
+| 其他 view 的巨集 | `{% import "components" as ui %}` 之後輸入 `ui.` 會補全巨集；`{% from "components" import button %}`；Cmd/Ctrl+點擊 `ui.button` 開啟巨集定義 |
+| handler 傳入的資料 | `view("showcase", data! { selected => .. }).with_html("color_picker", ..)` 會讓 `showcase.html` 補全 `selected` 與 `color_picker` |
+| 路由與資源 | 在 `route("` 裡會列出 `src/http/handlers` 的 handler（`posts::show`），Cmd/Ctrl+點擊開啟 handler；在 `vite("` 裡會列出 `resources/` 底下的檔案 |
+| 從 Rust 端 | 在 `view("users.index", ..)`、`assert_view_is("..")` 或 `route.view(.., "..")` 裡補全 view 名稱，Cmd/Ctrl+點擊或邊欄圖示開啟 view |
+
+### 檢查項目
+
+- 標籤：結尾標籤沒有對應的開頭（例如 `{% for %}` 裡出現 `{% endif %}`）、block 沒有關閉、`{% else %}` 或 `{% elif %}`
+  位置錯誤、`{% break %}` 寫在迴圈外、未知的標籤、未關閉的 `{{` 或 `{%`。
+- 名稱（警告）：filter、test 或函式既不是 MiniJinja、Laravel、應用程式（`add_function`）提供的，也不是這個 view 的巨集或
+  變數；匯入的 view 裡沒有定義的巨集。像 `get_random` 這種 Tera 函式會被標出，因為 MiniJinja 沒有。
+- view（錯誤）：`extends`、`include`、`import` 或 `from` 指向不存在的 view。
+- `{% raw %}…{% endraw %}` 裡的內容（例如 Vue 或 Alpine 的標記）不檢查。
+
+### Laravel 模式的限制
+
+- handler 傳入的變數是把 Rust 程式碼當文字讀出來的：與 `view("..")` 同一個敘述裡的 `data! { .. }` 鍵與
+  `.with_html("..", ..)`。只有名稱沒有型別；缺少的變數不會報錯，因為資料也可能由 middleware 共享。
+- layout 不會繼承 extends 它的 view 的變數。
+- 路由名稱取自 `src/http/handlers` 底下的公開函式，不是實際的路由表，所以沒有註冊路由的 handler 也會列出。
+- 函式清單依 laravel-rust 0.1.4 與 minijinja 2.24 核對。套件透過 service provider 加入的函式，只有在套件原始碼位於專案內
+  （例如 workspace crate）時才認得。

@@ -1,5 +1,5 @@
 +++
-title = "Tera Template Studio"
+title = "Tera & MiniJinja Studio"
 description = "JetBrains IDE 外掛：Tera 模板的補全、檢查與導覽。"
 weight = 1
 

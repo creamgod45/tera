@@ -3,6 +3,36 @@
 All notable changes to the Tera plugin. The first section is this branch (`codex/fix-tera-trimming-and-named-closers`,
 pull request 1 into `dev`); commits are given by their short hash.
 
+## 1.4.0
+
+### Name
+
+- The plugin is now **Tera & MiniJinja Studio** (formerly Tera Template Studio). The plugin ID
+  (`com.creamgod45.tera.studio`) is unchanged, so installed copies update in place.
+
+### Template modes: Laravel for Rust
+
+- Templates now have a mode: **Tera** (and Zola) or **Laravel Rust (MiniJinja)**. The two are kept separate: a Laravel
+  view gets none of Tera's built-ins, checks, components, migration hints or quick fixes, and Tera templates get nothing
+  of MiniJinja. Detected per file; *Settings → Tera → Template mode* can force either one.
+- An `.html` file under `resources/` of a crate that depends on `laravel-rust` opens as a template in Laravel mode, with
+  no manual file type mapping.
+- Laravel's template helpers, with completion, hover and argument lists: `vite`, `vite_react_refresh`, `csp_nonce`,
+  `head`, `url`, `route`, `attributes` (and `.merge`, `.only`, `.except`, `.has`, `.get`), `vendor_asset`, `csrf_token`,
+  `csrf_field`, `session`, `error`, `old`, `feature`; the filters `date`, `for_humans`, `compact_for_humans`, `js`; the
+  globals `app_name`, `app_url`, `errors` and Inertia's `page`, `inertia`, `inertia_head`. Checked against laravel-rust 0.1.4.
+- MiniJinja's own functions, filters, tests and tags (`call`, `with`, `from … import`, `autoescape`, `do`, `{% set %}`
+  blocks, `loop.cycle`, `caller()`, `super()`), checked against minijinja 2.24.
+- Functions, filters and tests the application registers with `add_function`/`add_filter`/`add_test` are known, with
+  arguments read from their doc comment (`cg_badge(label, color=, …)`) or Rust signature, and go to definition.
+- View names the Laravel way: `{% extends "layouts.app" %}`, `billing::invoice`, `users/index.html`; completion, go to
+  file, and "view not found" errors. `view("users.index", ..)` in Rust opens the view and completes view names.
+- Data a handler passes (`data! { selected => .. }`, `.with_html("x", ..)`) is completed in that view.
+- Checks for Laravel views: unbalanced or misplaced tags, unknown tags, `break`/`continue` outside a loop, unknown filters,
+  tests and functions, macros missing from an imported view. `{% raw %}` content is left alone.
+- Route names in `route("posts::show")` are completed from `src/http/handlers` and open the handler; `vite("..")` completes
+  asset paths.
+
 ## 1.3.1
 
 ### Zola

@@ -1,4 +1,4 @@
-# Tera Template Studio 介紹影片：場景書與導演劇本
+# Tera & MiniJinja Studio 介紹影片：場景書與導演劇本
 
 - 片長：約 2 分 10 秒（可剪成 60 秒短版，見最後一節）
 - 對象：用 Rust（Rocket、Zola 等）寫網站、模板用 Tera 的開發者
@@ -23,7 +23,7 @@
 | # | 秒數 | 主題 | 畫面 | 操作 | 旁白 | 螢幕字幕 |
 |---|------|------|------|------|------|----------|
 | 1 | 0:00–0:10 | 開場痛點 | 一份沒有高亮的 `.tera` 檔，純灰文字，沒有任何提示；游標在 `{{ stats.total }}` 上，什麼都沒發生 | 慢慢捲動，停在一個故意拼錯的變數 `stats.totl` | 「Tera 模板寫久了，你一定遇過：變數拼錯了，要等到執行才知道。」 | 拼錯變數，執行時才爆 |
-| 2 | 0:10–0:18 | 品牌 | 黑底，外掛圖示（青藍漸層 T 加括號）從中間淡入 | 無 | 「Tera Template Studio，專為 RustRover 寫的 Tera 模板外掛。」 | Tera Template Studio / for RustRover |
+| 2 | 0:10–0:18 | 品牌 | 黑底，外掛圖示（青藍漸層 T 加括號）從中間淡入 | 無 | 「Tera & MiniJinja Studio，專為 RustRover 寫的 Tera 模板外掛。」 | Tera & MiniJinja Studio / for RustRover |
 | 3 | 0:18–0:36 | 知道變數從哪來 | 並排：左邊是 Rust 的 handler 回傳 `stats`，右邊是 `stats.html.tera` | 在模板輸入 `stats.` 出現欄位補全；游標停在 `stats.totl`，出現警告；改成 `total`，警告消失；hover 顯示型別與來源 | 「它讀你的 Rust 程式碼，知道模板拿到哪些變數、什麼型別。拼錯的欄位當場標出來，hover 還能看到來源。」 | 變數、型別來自 Rust 程式碼 |
 | 4 | 0:36–0:52 | Tera 2 推導式 | `stats.html.tera` 第 7 行 `[d.amount for d in stats.by_department] \| sort \| last` | 游標移到 `for`，出現說明；移到 `d`，顯示型別與「只在括號內有效」；移出括號外輸入 `d`，出現警告 | 「Tera 2 的推導式很抽象。停在關鍵字上，直接告訴你它在做什麼、迴圈對象是什麼型別、變數只在括號內有效。」 | Tera 2：推導式有說明 |
 | 5 | 0:52–1:08 | 元件 | `{% component ui.button %}` 的定義檔與使用處；兩個 `ui.*` 呼叫在同一行 | Cmd+點擊 `ui.button`，出現列表，每一項顯示該行內容與 `檔名:行號`；邊欄圖示一行一個 | 「元件有好幾個同名的？Cmd 加點擊，每個定義都附上那一行內容和檔案位置，不用再猜是哪一個。」 | 看得到行內容與檔案位置 |
@@ -31,7 +31,7 @@
 | 7 | 1:22–1:36 | 清單與 map | 模板裡 `{{ categories }}` 直接輸出清單 | 出現警告；Alt+Enter，選「Loop over」，自動產生 `{% for %}`；再試 join | 「直接印出清單或 map，通常不是你要的。Alt 加 Enter，一鍵改成迴圈或 join。」 | Alt+Enter：變迴圈 / join |
 | 8 | 1:36–1:50 | 錯誤可點擊與反向開啟 | Run 視窗出現 Tera 的渲染錯誤；Rust 檔裡 `Template::render("pages/stats", …)` | 點擊錯誤連結跳到模板那一行；在 Rust 字串上 Cmd+點擊開啟模板 | 「渲染出錯，點錯誤直接回到模板那一行。從 Rust 的字串，也能一鍵開啟對應的模板。」 | 錯誤→模板，Rust 字串→模板 |
 | 9 | 1:50–2:00 | Tera 1 與遷移 | 一份 Tera 1 的模板（用 `map`、`filter` 過濾器） | Alt+Enter 選「Migrate to Tera 2」，換成推導式；再顯示 Code 選單的整個專案遷移 | 「還在用 Tera 1？它同時支援 1 和 2，也能一鍵遷移到 Tera 2。」 | 支援 Tera 1 與 2，可遷移 |
-| 10 | 2:00–2:10 | 結尾與行動 | 外掛圖示、安裝畫面：Settings → Plugins → 搜尋 Tera Template Studio | 在 Marketplace 搜尋並按 Install；最後一格顯示 GitHub 網址 | 「Tera Template Studio，現在可以在 JetBrains Marketplace 安裝。原版 Tera 請先停用。」 | 搜尋 Tera Template Studio / github.com/creamgod45/tera |
+| 10 | 2:00–2:10 | 結尾與行動 | 外掛圖示、安裝畫面：Settings → Plugins → 搜尋 Tera & MiniJinja Studio | 在 Marketplace 搜尋並按 Install；最後一格顯示 GitHub 網址 | 「Tera & MiniJinja Studio，現在可以在 JetBrains Marketplace 安裝。原版 Tera 請先停用。」 | 搜尋 Tera & MiniJinja Studio / github.com/creamgod45/tera |
 
 > 第 10 幕的 Marketplace 畫面要等上架核准後才拍；核准前可以用「Install Plugin from Disk」代替，並把旁白改成「從 GitHub 下載安裝」。
 
@@ -41,7 +41,7 @@
 
 **[1]** Tera 模板寫久了，你一定遇過：變數拼錯了，要等到執行才知道。
 
-**[2]** Tera Template Studio，專為 RustRover 寫的 Tera 模板外掛。
+**[2]** Tera & MiniJinja Studio，專為 RustRover 寫的 Tera 模板外掛。
 
 **[3]** 它讀你的 Rust 程式碼，知道模板拿到哪些變數、什麼型別。拼錯的欄位，當場標出來；停在變數上，還能看到它從哪裡來。
 
@@ -57,7 +57,7 @@
 
 **[9]** 還在用 Tera 1？它同時支援 Tera 1 和 Tera 2，也能一鍵遷移。
 
-**[10]** Tera Template Studio。現在，就在 JetBrains Marketplace。
+**[10]** Tera & MiniJinja Studio。現在，就在 JetBrains Marketplace。
 
 （全文約 330 字，以每分鐘 160 到 180 字念，約 1 分 55 秒到 2 分 05 秒，加上轉場剛好 2 分 10 秒。）
 
