@@ -29,6 +29,8 @@ class TeraAnnotatorInput(
     val migrationHints: Boolean = true,
     val components: List<TeraComponent> = emptyList(),
     val printWarnings: Boolean = true,
+    /** Set for a Laravel view ([TeraMode.LARAVEL]): MiniJinja's checks run instead of Tera's. */
+    val miniJinja: TeraMiniJinjaEnv? = null,
 )
 
 class TeraExternalAnnotator : ExternalAnnotator<TeraAnnotatorInput, List<TeraError>>() {
@@ -37,6 +39,7 @@ class TeraExternalAnnotator : ExternalAnnotator<TeraAnnotatorInput, List<TeraErr
         if (file !is TeraFile) return null
         val text = file.text
         val vFile = file.originalFile.virtualFile
+        TeraMiniJinjaIde.env(file)?.let { return TeraAnnotatorInput(text, emptyMap(), miniJinja = it) }
         val imported = TeraSymbolScanner.scan(text).imports.associate { imp ->
             imp.path to vFile?.let { TeraImports.macrosOf(it, imp.path) }
         }
@@ -49,7 +52,8 @@ class TeraExternalAnnotator : ExternalAnnotator<TeraAnnotatorInput, List<TeraErr
     }
 
     override fun doAnnotate(input: TeraAnnotatorInput): List<TeraError> =
-        analyze(input.text) + TeraPrintChecks.dangling(input.text) +
+        if (input.miniJinja != null) TeraMiniJinjaAnalysis.check(input.text, input.miniJinja)
+        else analyze(input.text) + TeraPrintChecks.dangling(input.text) +
             (if (input.printWarnings) TeraPrintChecks.printed(input.text, input.context, input.version, input.custom) else emptyList()) +
             TeraSemanticChecker.check(input.text) { input.importedMacros[it] } +
             TeraVariables.check(input.text, input.context, input.version) +

@@ -1,0 +1,384 @@
+package com.tera.tera
+
+import com.intellij.openapi.fileTypes.FileType
+import com.intellij.openapi.fileTypes.impl.FileTypeOverrider
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiManager
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
+import com.intellij.psi.util.PsiModificationTracker
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * [Laravel for Rust](https://laravel.com/rust/docs/templates) applications: where their views are, how a view name
+ * (`layouts.app`, `billing::invoice`, `users/index.html`) finds its file, and what the application's Rust code tells
+ * the templates (functions it registers with `add_function`, the data handlers pass to `view(..)`, its routes).
+ *
+ * Everything here reads files as text, so it works with or without a Rust plugin in the IDE.
+ */
+object TeraLaravel {
+
+    /** The crate of a Laravel for Rust application (or package): its directory, `Cargo.toml` and how it depends on Laravel. */
+    class App(val root: VirtualFile, val manifest: VirtualFile, val dependency: String) {
+        /** `resources/views`, where `view("users.index")` looks. */
+        val views: VirtualFile? get() = root.findFileByRelativePath("resources/views")?.takeIf { it.isDirectory }
+
+        /** A template of this application: an `.html` file under `resources/` or under a namespace's directory. */
+        fun isView(file: VirtualFile): Boolean {
+            if (file.isDirectory || file.extension != "html" || !root.isValid) return false
+            val resources = root.findChild("resources") ?: return false
+            return VfsUtilCore.isAncestor(resources, file, true)
+        }
+
+        override fun equals(other: Any?) = other is App && other.root == root
+        override fun hashCode() = root.hashCode()
+    }
+
+    private val DEPENDENCY = Regex("""(?m)^\s*(?:laravel-rust\s*[.=]|\[(?:[\w.\-]+\.)?dependencies\.laravel-rust]|[\w\-]+\s*=\s*\{[^}\n]*package\s*=\s*"laravel-rust")""")
+
+    /** Manifest path → (modification stamp, Laravel dependency or null). Cheap enough for the file type overrider. */
+    private val manifests = ConcurrentHashMap<String, Pair<Long, String?>>()
+
+    /** How [manifest] depends on Laravel for Rust (`laravel-rust = "0.1"`), or null. */
+    fun dependencyOf(manifest: VirtualFile): String? {
+        val stamp = manifest.modificationStamp
+        manifests[manifest.path]?.let { (s, dep) -> if (s == stamp) return dep }
+        val text = try { VfsUtilCore.loadText(manifest) } catch (e: IOException) { "" }
+        val dep = DEPENDENCY.find(text)?.value?.trim()?.removePrefix("[")?.substringBefore('\n')?.take(60)
+        manifests[manifest.path] = stamp to dep
+        return dep
+    }
+
+    /** The nearest crate above [file] that depends on Laravel for Rust. */
+    fun appOf(file: VirtualFile): App? {
+        if (!file.isValid) return null
+        var dir = if (file.isDirectory) file else file.parent
+        while (dir != null && dir.isValid) {
+            dir.findChild("Cargo.toml")?.takeIf { !it.isDirectory }?.let { manifest ->
+                dependencyOf(manifest)?.let { return App(dir!!, manifest, it) }
+            }
+            dir = dir.parent
+        }
+        return null
+    }
+
+    /** For a mode forced in Settings: the nearest crate, Laravel dependency or not. */
+    fun looseApp(file: VirtualFile): App? {
+        var dir = file.parent
+        while (dir != null) {
+            dir.findChild("Cargo.toml")?.takeIf { !it.isDirectory }?.let { return App(dir!!, it, "Settings → Tera") }
+            dir = dir.parent
+        }
+        return null
+    }
+
+    // ── view names ───────────────────────────────────────────────────────────
+
+    /** `users.index` → `users/index.html`; a name that already ends in `.html` is a path. */
+    fun relativePath(name: String): String? {
+        val n = name.trim()
+        if (n.isEmpty() || n.startsWith("/") || n.split('/').any { it == ".." }) return null
+        if (n.endsWith(".html")) return n
+        if (n.split('.').any { it.isEmpty() }) return null
+        return n.replace('.', '/') + ".html"
+    }
+
+    /** The directories a namespace's views are in: the application's override (`resources/views/vendor/<ns>`) first. */
+    fun namespaceDirs(project: Project?, app: App, namespace: String): List<VirtualFile> = buildList {
+        app.views?.findFileByRelativePath("vendor/$namespace")?.takeIf { it.isDirectory }?.let(::add)
+        if (project != null) index(project).namespaces[namespace].orEmpty().forEach { if (it !in this) add(it) }
+    }
+
+    /** The file a view name refers to, read from the view [from] (or any file of the application). */
+    fun resolve(project: Project?, app: App, name: String): List<VirtualFile> {
+        val ns = name.substringBefore("::", "")
+        val rest = name.substringAfter("::")
+        val rel = relativePath(rest) ?: return emptyList()
+        val dirs = if (ns.isNotEmpty()) namespaceDirs(project, app, ns) else listOfNotNull(app.views)
+        return dirs.mapNotNull { it.findFileByRelativePath(rel)?.takeIf { f -> !f.isDirectory } }.distinct()
+    }
+
+    fun resolve(from: VirtualFile, name: String): List<VirtualFile> {
+        val app = appOf(from) ?: return emptyList()
+        val project = com.intellij.openapi.project.ProjectLocator.getInstance().guessProjectForFile(from)
+        return resolve(project, app, name)
+    }
+
+    /** The name `view(..)` uses for [file]: `layouts.site`, or `ns::name` for a namespace's view. */
+    fun nameOf(project: Project?, app: App, file: VirtualFile): String? {
+        if (file.extension != "html") return null
+        app.views?.let { views ->
+            VfsUtilCore.getRelativePath(file, views, '/')?.let { rel ->
+                if (rel.startsWith("vendor/")) {
+                    val ns = rel.removePrefix("vendor/").substringBefore('/')
+                    return "$ns::" + rel.removePrefix("vendor/$ns/").removeSuffix(".html").replace('/', '.')
+                }
+                return rel.removeSuffix(".html").replace('/', '.')
+            }
+        }
+        if (project != null) for ((ns, dirs) in index(project).namespaces) for (dir in dirs) {
+            VfsUtilCore.getRelativePath(file, dir, '/')?.let { return "$ns::" + it.removeSuffix(".html").replace('/', '.') }
+        }
+        return null
+    }
+
+    /** Every view name of [app], for completion. */
+    fun viewNames(project: Project?, app: App, limit: Int = 500): List<Pair<String, VirtualFile>> {
+        val out = mutableListOf<Pair<String, VirtualFile>>()
+        fun walk(dir: VirtualFile, prefix: String) {
+            for (child in dir.children.sortedBy { it.name }) {
+                if (out.size >= limit) return
+                if (child.isDirectory) walk(child, "$prefix${child.name}.")
+                else if (child.extension == "html") out.add(prefix + child.nameWithoutExtension to child)
+            }
+        }
+        app.views?.let { views ->
+            for (child in views.children.sortedBy { it.name }) {
+                if (child.isDirectory && child.name == "vendor") {
+                    child.children.filter { it.isDirectory }.forEach { walk(it, "${it.name}::") }
+                } else if (child.isDirectory) walk(child, "${child.name}.")
+                else if (child.extension == "html") out.add(child.nameWithoutExtension to child)
+            }
+        }
+        if (project != null) for ((ns, dirs) in index(project).namespaces) dirs.forEach { walk(it, "$ns::") }
+        return out.distinctBy { it.first }
+    }
+
+    // ── what the Rust code says ──────────────────────────────────────────────
+
+    /** A handler a template can link to with `route("posts::show", ..)`. */
+    class Route(val name: String, val file: VirtualFile, val offset: Int, val params: List<String>)
+
+    /** Keys of the data a handler passes to a view: `view("showcase", data! { selected => .. }).with_html("x", ..)`. */
+    class ViewData(val view: String, val fields: List<TeraField>, val file: VirtualFile)
+
+    class Index(
+        val registered: List<TeraCustomBuiltin>,
+        val namespaces: Map<String, List<VirtualFile>>,
+        val viewData: List<ViewData>,
+        val routes: List<Route>,
+    ) {
+        companion object { val EMPTY = Index(emptyList(), emptyMap(), emptyList(), emptyList()) }
+    }
+
+    fun index(project: Project): Index = CachedValuesManager.getManager(project).getCachedValue(project) {
+        CachedValueProvider.Result.create(buildIndex(project), PsiModificationTracker.MODIFICATION_COUNT)
+    }
+
+    private val REGISTER = Regex("""\.add_(function|filter|test)\(\s*"([A-Za-z_]\w*)"\s*,\s*""")
+    private val NAMESPACE = Regex("""\.namespace\(\s*"([\w\-]+)"\s*,\s*(?:(?:laravel::)?embed!\(\s*)?"([^"]+)"""")
+    private val VIEW_CALL = Regex("""\bview\(\s*"([^"]+)"\s*,\s*""")
+    private val WITH_HTML = Regex("""\.with_html\(\s*"([A-Za-z_]\w*)"""")
+    private val HANDLER_FN = Regex("""(?m)^\s*pub\s+(?:async\s+)?fn\s+([a-z_]\w*)\s*(?:<[^>]*>)?\(([^)]*)\)""")
+
+    private fun buildIndex(project: Project): Index {
+        val sources = TeraFiles.projectFiles(project, "rs").filter { "/target/" !in it.path && appOf(it) != null }
+        if (sources.isEmpty()) return Index.EMPTY
+        val registered = mutableListOf<TeraCustomBuiltin>()
+        val namespaces = linkedMapOf<String, MutableList<VirtualFile>>()
+        val viewData = mutableListOf<ViewData>()
+        val routes = mutableListOf<Route>()
+        val psi = PsiManager.getInstance(project)
+        for (file in sources) {
+            val text = TeraFiles.textOf(file)
+            if (text.isEmpty()) continue
+            val app = appOf(file) ?: continue
+            for (m in REGISTER.findAll(text)) {
+                val kind = m.groupValues[1]
+                val name = m.groupValues[2]
+                val line = text.substring(0, m.range.first).count { it == '\n' } + 1
+                val (def, at) = registeredDef(kind, name, text, m.range.last + 1, "${file.name}:$line")
+                val target = psi.findFile(file)?.findElementAt(at ?: m.range.first)
+                registered.add(TeraCustomBuiltin(kind, def, target))
+            }
+            for (m in NAMESPACE.findAll(text)) {
+                val dir = m.groupValues[2]
+                val embedded = m.value.contains("embed!")
+                // `embed!` paths are relative to the crate that embeds them; a directory to the application's base path.
+                val base = if (embedded) crateRoot(file) ?: app.root else app.root
+                base.findFileByRelativePath(dir)?.takeIf { it.isDirectory }?.let { namespaces.getOrPut(m.groupValues[1]) { mutableListOf() }.add(it) }
+            }
+            for (m in VIEW_CALL.findAll(text)) {
+                val fields = linkedMapOf<String, TeraField>()
+                val rest = text.substring(m.range.last + 1).take(4000)
+                val statement = rest.substring(0, statementEnd(rest))
+                dataKeys(statement).forEach { fields.putIfAbsent(it, TeraField(it, TeraType.Unknown, null, "passed by `view(\"${m.groupValues[1]}\", ..)` in ${file.name}")) }
+                WITH_HTML.findAll(statement).forEach {
+                    val k = it.groupValues[1]
+                    fields.putIfAbsent(k, TeraField(k, TeraType.Scalar("html"), "Html", "trusted markup passed with `with_html(\"$k\", ..)` in ${file.name}"))
+                }
+                viewData.add(ViewData(m.groupValues[1], fields.values.toList(), file))
+            }
+            handlersDir(app)?.let { dir ->
+                val rel = VfsUtilCore.getRelativePath(file, dir, '/') ?: return@let
+                val module = rel.removeSuffix(".rs").removeSuffix("/mod").removeSuffix("mod").trimEnd('/').replace('/', ':').replace(":", "::")
+                for (h in HANDLER_FN.findAll(text)) {
+                    val name = if (module.isEmpty()) h.groupValues[1] else "$module::${h.groupValues[1]}"
+                    routes.add(Route(name, file, h.range.first + h.value.indexOf("fn ") + 3, emptyList()))
+                }
+            }
+        }
+        return Index(registered, namespaces, viewData, routes)
+    }
+
+    private fun handlersDir(app: App): VirtualFile? = app.root.findFileByRelativePath("src/http/handlers")?.takeIf { it.isDirectory }
+
+    private fun crateRoot(file: VirtualFile): VirtualFile? {
+        var dir = file.parent
+        while (dir != null) {
+            if (dir.findChild("Cargo.toml") != null) return dir
+            dir = dir.parent
+        }
+        return null
+    }
+
+    /**
+     * Where the statement around a `view(` call ends, [text] starting inside its parentheses: the first `;`, an unmatched
+     * closing bracket, or a line break not followed by a `.method(..)` chain.
+     */
+    private fun statementEnd(text: String): Int {
+        var depth = 1
+        var i = 0
+        var inString = false
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                inString -> if (c == '\\') i++ else if (c == '"') inString = false
+                c == '"' -> inString = true
+                c == '(' || c == '{' || c == '[' -> depth++
+                c == ')' || c == '}' || c == ']' -> { depth--; if (depth < 0) return i }
+                c == ';' && depth == 0 -> return i
+                c == '\n' && depth == 0 && text.substring(i).trimStart().let { !it.startsWith(".") } -> return i
+            }
+            i++
+        }
+        return text.length
+    }
+
+    /** The keys of the first `data! { a => .., b, c => .. }` in [statement]. */
+    internal fun dataKeys(statement: String): List<String> {
+        val start = statement.indexOf("data!").takeIf { it >= 0 } ?: return emptyList()
+        val open = statement.indexOfAny(charArrayOf('{', '(', '['), start).takeIf { it >= 0 } ?: return emptyList()
+        val keys = mutableListOf<String>()
+        var depth = 0
+        var segment = StringBuilder()
+        var inString = false
+        fun flush() {
+            val s = segment.toString().trim()
+            segment = StringBuilder()
+            val key = s.substringBefore("=>").trim()
+            if (Regex("""[A-Za-z_]\w*""").matches(key)) keys.add(key)
+        }
+        var i = open + 1
+        while (i < statement.length) {
+            val c = statement[i]
+            if (inString) { if (c == '\\') { segment.append(c); i++ } else if (c == '"') inString = false; segment.append(c); i++; continue }
+            when (c) {
+                '"' -> { inString = true; segment.append(c) }
+                '(', '{', '[' -> { depth++; segment.append(c) }
+                ')', '}', ']' -> { if (depth == 0) { flush(); return keys }; depth--; segment.append(c) }
+                ',' -> if (depth == 0) flush() else segment.append(c)
+                else -> segment.append(c)
+            }
+            i++
+        }
+        return keys
+    }
+
+    // ── functions registered with add_function / add_filter / add_test ───────
+
+    private val DOC_SIGNATURE = Regex("""`([A-Za-z_]\w*)\(([^`]*)\)`""")
+
+    /**
+     * The definition of a function registered at [argStart] (just after `add_function("name", `): the function it names
+     * (`badge`, `filters::money`) is read for its doc comment and parameters, a closure for its parameters.
+     */
+    private fun registeredDef(kind: String, name: String, text: String, argStart: Int, source: String): Pair<BuiltinDef, Int?> {
+        val arg = text.substring(argStart).take(400)
+        if (arg.startsWith("|") || arg.startsWith("move")) {
+            val params = arg.removePrefix("move").trimStart().removePrefix("|").substringBefore('|')
+            return BuiltinDef(name, "registered in $source", rustParams(params, kind), positional = true, source = source) to null
+        }
+        val ident = Regex("""^(?:[\w]+::)*([A-Za-z_]\w*)""").find(arg)?.groupValues?.get(1)
+            ?: return BuiltinDef(name, "registered in $source", source = source) to null
+        val fn = Regex("""(?m)^([ \t]*(?:///[^\n]*\n[ \t]*)*)(?:#\[[^\n]*\n[ \t]*)*(?:pub(?:\([^)]*\))?\s+)?fn\s+${Regex.escape(ident)}\s*(?:<[^>]*>)?\(([^)]*)\)""")
+            .find(text) ?: return BuiltinDef(name, "registered in $source", source = source) to null
+        val doc = fn.groupValues[1].lines().map { it.trim() }.filter { it.startsWith("///") }
+            .joinToString("\n") { it.removePrefix("///").removePrefix(" ") }.trim()
+        val fnOffset = fn.range.first + fn.value.indexOf("fn ") + 3
+        val fromDoc = DOC_SIGNATURE.find(doc)?.takeIf { it.groupValues[1] == name }?.let { docParams(it.groupValues[2]) }
+        val params = fromDoc ?: rustParams(fn.groupValues[2], kind)
+        val summary = doc.lines().firstOrNull { it.isNotBlank() && !DOC_SIGNATURE.matches(it.trim()) }?.trim()
+        return BuiltinDef(
+            name, summary?.removeSuffix(".") ?: "registered in $source", params,
+            positional = true, source = source, details = doc.ifBlank { null },
+        ) to fnOffset
+    }
+
+    /** `label, color=, size=, attrs={}` → `label` required, the rest keyword arguments. */
+    private fun docParams(list: String): List<BuiltinParam> = splitTop(list).mapNotNull { raw ->
+        val p = raw.trim()
+        if (p.isEmpty() || p == "..") return@mapNotNull null
+        val name = p.substringBefore('=').trim().removePrefix("*")
+        if (!Regex("""[A-Za-z_]\w*""").matches(name)) return@mapNotNull null
+        if ('=' in p) BuiltinParam(name, false, p.substringAfter('=').trim().ifEmpty { null }, "keyword argument")
+        else BuiltinParam(name, true, null, "positional argument")
+    }
+
+    /** Parameters of a Rust function or closure, without what MiniJinja passes itself (`&State`, `Kwargs`). */
+    private fun rustParams(list: String, kind: String): List<BuiltinParam> {
+        val params = splitTop(list).mapNotNull { raw ->
+            val p = raw.trim()
+            val name = p.substringBefore(':').trim().removePrefix("mut ").trim()
+            val type = p.substringAfter(':', "").trim()
+            when {
+                name.isEmpty() || name == "self" || name == "&self" -> null
+                type.contains("State") || type.contains("Kwargs") -> null
+                type.startsWith("Rest<") -> BuiltinParam("${name.trimStart('_')}…", false, null, "any number of arguments ($type)")
+                else -> BuiltinParam(name.trimStart('_'), !type.startsWith("Option<"), null, type.ifEmpty { "argument" })
+            }
+        }
+        // A filter's or test's first argument is the value it is applied to.
+        return if (kind == "function") params else params.drop(1)
+    }
+
+    private fun splitTop(list: String): List<String> {
+        val out = mutableListOf<String>()
+        var depth = 0
+        val cur = StringBuilder()
+        for (c in list) {
+            when (c) {
+                '<', '(', '[', '{' -> { depth++; cur.append(c) }
+                '>', ')', ']', '}' -> { depth--; cur.append(c) }
+                ',' -> if (depth == 0) { out.add(cur.toString()); cur.clear() } else cur.append(c)
+                else -> cur.append(c)
+            }
+        }
+        if (cur.isNotBlank()) out.add(cur.toString())
+        return out
+    }
+
+    // ── variables of a view ──────────────────────────────────────────────────
+
+    /** What the handlers pass to the view [file] (by its name), as an incomplete context. */
+    fun viewContext(project: Project, app: App, file: VirtualFile): TeraContextResult? {
+        val name = nameOf(project, app, file) ?: return null
+        val data = index(project).viewData.filter { it.view == name || it.view == name.replace('.', '/') + ".html" }
+        if (data.isEmpty()) return null
+        val byName = linkedMapOf<String, TeraField>()
+        data.forEach { d -> d.fields.forEach { byName.putIfAbsent(it.name, it) } }
+        return TeraContextResult(byName.values.toList(), complete = false, sources = data.map { it.file.name }.distinct())
+    }
+}
+
+/** An `.html` file under `resources/` of a Laravel for Rust crate is a template, so it opens as one. */
+class TeraLaravelFileTypeOverrider : FileTypeOverrider {
+    override fun getOverriddenFileType(file: VirtualFile): FileType? {
+        if (!file.isValid || file.isDirectory || file.extension != "html" || "/resources/" !in file.path) return null
+        val app = TeraLaravel.appOf(file) ?: return null
+        return if (app.isView(file)) TeraFileType else null
+    }
+}

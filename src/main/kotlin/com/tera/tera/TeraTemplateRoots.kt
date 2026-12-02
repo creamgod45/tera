@@ -129,6 +129,13 @@ object TeraTemplateRoots {
     /** The template files [name] (as written in a Rust string) refers to, with the root that explains it. */
     fun resolve(project: Project, from: VirtualFile?, name: String): List<Pair<VirtualFile, String>> {
         if (name.isBlank() || name.length > 200 || name.any { it == '\n' || it == '{' }) return emptyList()
+        // In a Laravel for Rust crate, `view("users.index", ..)` names `resources/views/users/index.html`.
+        if (from != null && TeraSettings.getInstance(project).state.mode != TeraMode.TERA.id) {
+            TeraLaravel.appOf(from)?.let { app ->
+                val hits = TeraLaravel.resolve(project, app, name)
+                if (hits.isNotEmpty()) return hits.map { it to "Laravel view in resources/views" }
+            }
+        }
         for (root in roots(project, from)) {
             val hits = inRoot(root.dir, name)
             if (hits.isNotEmpty()) return hits.map { it to root.why }

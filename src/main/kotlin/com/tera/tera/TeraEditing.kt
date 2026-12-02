@@ -119,7 +119,8 @@ class TeraBackspaceHandler : BackspaceHandlerDelegate() {
 /** Folds `block`, `for`, `if`, `macro`, `component`, `filter`, `raw` and capturing `set` down to their end tag. */
 class TeraFoldingBuilder : FoldingBuilderEx(), DumbAware {
 
-    private val openers = setOf("block", "for", "if", "macro", "component", "filter", "raw")
+    // `call`, `with` and `autoescape` are MiniJinja's (Laravel views); Tera has no such tags, so they never match there.
+    private val openers = setOf("block", "for", "if", "macro", "component", "filter", "raw", "call", "with", "autoescape")
     private val closers = openers.associateBy { "end$it" } + ("endset" to "set")
 
     private class Open(val name: String, val range: TextRange)
@@ -182,13 +183,15 @@ class TeraTemplateContext : com.intellij.codeInsight.template.TemplateContextTyp
 class TeraV2ExpressionContext : com.intellij.codeInsight.template.TemplateContextType("Tera 2 expression") {
     override fun isInContext(context: com.intellij.codeInsight.template.TemplateActionContext) =
         context.file.viewProvider.baseLanguage == TeraLanguage && insideDelimiters(context.file.text, context.startOffset) &&
-            TeraVersions.forFile(context.file.project, context.file.originalFile.virtualFile).version == TeraVersion.V2
+            TeraVersions.forFile(context.file.project, context.file.originalFile.virtualFile).version == TeraVersion.V2 &&
+            !TeraModes.isLaravel(context.file)
 }
 
 private fun versionContext(context: com.intellij.codeInsight.template.TemplateActionContext, version: TeraVersion): Boolean {
     val file = context.file
     if (file.viewProvider.baseLanguage != TeraLanguage || insideDelimiters(file.text, context.startOffset)) return false
-    return TeraVersions.forFile(file.project, file.originalFile.virtualFile).version == version
+    // Tera-version templates (components, Tera 2 syntax) do not apply to a Laravel view, which is MiniJinja.
+    return TeraVersions.forFile(file.project, file.originalFile.virtualFile).version == version && !TeraModes.isLaravel(file)
 }
 
 class TeraV1TemplateContext : com.intellij.codeInsight.template.TemplateContextType("Tera 1") {

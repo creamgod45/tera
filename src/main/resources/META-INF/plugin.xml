@@ -85,6 +85,11 @@
         <editorHighlighterProvider filetype="Tera Template"
             implementationClass="com.tera.tera.TeraEditorHighlighterProvider"/>
 
+        <!-- Laravel for Rust views (resources/**/*.html of a laravel-rust crate) open as templates, in Laravel mode -->
+        <fileTypeOverrider implementation="com.tera.tera.TeraLaravelFileTypeOverrider"/>
+        <annotator language="Tera" implementationClass="com.tera.tera.TeraMiniJinjaAnnotator"/>
+        <gotoDeclarationHandler implementation="com.tera.tera.TeraMiniJinjaGotoHandler"/>
+
         <!-- 文件类型：关联 .tera 扩展名 -->
         <fileType name="Tera Template"
                   implementationClass="com.tera.tera.TeraFileType"

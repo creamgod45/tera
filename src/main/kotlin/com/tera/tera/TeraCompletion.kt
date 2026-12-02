@@ -320,6 +320,8 @@ class TeraCompletionContributor : CompletionContributor() {
             ) {
                 val file = parameters.originalFile
                 if (file.viewProvider.baseLanguage != TeraLanguage) return
+                // A Laravel view is MiniJinja: its own completion, none of Tera's.
+                if (TeraMiniJinjaIde.complete(file, parameters.offset, result)) return
                 val vFile = file.originalFile.virtualFile
                 val suggestions = TeraCompletionEngine.suggest(
                     file.text, parameters.offset,
