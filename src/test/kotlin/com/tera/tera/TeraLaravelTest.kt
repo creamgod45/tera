@@ -106,6 +106,23 @@ class TeraLaravelTest : BasePlatformTestCase() {
         assertEquals(emptyList<String>(), errors)
     }
 
+    /** The IDE runs doAnnotate on a background thread without read access, so it must not read files or PSI. */
+    fun testAnnotatingRunsWithoutReadAccess() {
+        app()
+        view("resources/views/components.html", "{% macro button(label) %}{% endmacro %}")
+        val page = view("resources/views/page.html", "{% extends \"layouts.site\" %}{% import \"components\" as ui %}" +
+            "{% from \"components\" import nope %}{% include \"partials.gone\" %}{{ ui.button(\"x\") }}")
+        val annotator = TeraExternalAnnotator()
+        val input = annotator.collectInformation(page)!!
+        val errors = com.intellij.openapi.application.ApplicationManager.getApplication()
+            .executeOnPooledThread<List<TeraError>> { annotator.doAnnotate(input) }
+            .get(30, java.util.concurrent.TimeUnit.SECONDS)
+            .map { it.message }
+        assertTrue(errors.toString(), errors.any { it.startsWith("View 'partials.gone' not found") })
+        assertTrue(errors.toString(), errors.any { it.contains("defines no macro 'nope'") })
+        assertTrue(errors.toString(), errors.none { it.contains("layouts.site") || it.contains("'button'") })
+    }
+
     fun testFunctionsTheApplicationRegistersAreKnownWithTheirArguments() {
         app()
         val registered = TeraLaravel.index(project).registered

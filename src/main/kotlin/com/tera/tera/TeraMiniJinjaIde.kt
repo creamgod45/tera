@@ -54,6 +54,20 @@ object TeraMiniJinjaIde {
         return out.sorted()
     }
 
+    /**
+     * [env] with every view the file names (`extends`, `include`, `import`, `from`) already read, for
+     * [TeraExternalAnnotator.doAnnotate], which runs without read access: nothing in it may touch files or PSI.
+     */
+    fun snapshot(file: PsiFile): TeraMiniJinjaEnv? {
+        val env = env(file) ?: return null
+        val names = TeraMiniJinjaAnalysis.liveBlocks(file.text).asSequence()
+            .filter { it.kind == '%' && it.tokens.firstOrNull()?.text in setOf("extends", "include", "import", "from") }
+            .mapNotNull { b -> b.tokens.getOrNull(1)?.takeIf { it.type == TeraTokenTypes.STRING }?.let { TeraSymbolScanner.unquote(it.text) } }
+            .toSet()
+        val resolved = names.associateWith { env.templates(it) }
+        return TeraMiniJinjaEnv(custom = env.custom, context = env.context, templates = { resolved[it] })
+    }
+
     fun isLaravel(file: PsiFile?): Boolean = file != null && file.viewProvider.baseLanguage == TeraLanguage && TeraModes.isLaravel(file)
 
     /** Completion in a Laravel view; true when it handled the request (so the Tera completion must not run). */

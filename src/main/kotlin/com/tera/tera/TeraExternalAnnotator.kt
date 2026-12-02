@@ -39,7 +39,8 @@ class TeraExternalAnnotator : ExternalAnnotator<TeraAnnotatorInput, List<TeraErr
         if (file !is TeraFile) return null
         val text = file.text
         val vFile = file.originalFile.virtualFile
-        TeraMiniJinjaIde.env(file)?.let { return TeraAnnotatorInput(text, emptyMap(), miniJinja = it) }
+        // Read everything now: doAnnotate runs without read access.
+        TeraMiniJinjaIde.snapshot(file)?.let { return TeraAnnotatorInput(text, emptyMap(), miniJinja = it) }
         val imported = TeraSymbolScanner.scan(text).imports.associate { imp ->
             imp.path to vFile?.let { TeraImports.macrosOf(it, imp.path) }
         }
