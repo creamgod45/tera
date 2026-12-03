@@ -105,6 +105,9 @@
         <!-- Laravel for Rust views (resources/**/*.html of a laravel-rust crate) open as templates, in Laravel mode -->
         <fileTypeOverrider implementation="com.tera.tera.TeraLaravelFileTypeOverrider"/>
         <annotator language="Tera" implementationClass="com.tera.tera.TeraMiniJinjaAnnotator"/>
+
+        <!-- JSON injected into <script type="application/ld+json"> in a template: no syntax errors where {{ }} was cut out -->
+        <highlightErrorFilter implementation="com.tera.tera.TeraInjectedErrorFilter"/>
         <gotoDeclarationHandler implementation="com.tera.tera.TeraMiniJinjaGotoHandler"/>
 
         <!-- 文件类型：关联 .tera 扩展名 -->

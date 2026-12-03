@@ -3,6 +3,7 @@ package com.tera.tera
 import com.intellij.lang.Language
 import com.intellij.lang.LanguageParserDefinitions
 import com.intellij.lang.html.HTMLLanguage
+import com.intellij.lexer.Lexer
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.LanguageFileType
 import com.intellij.openapi.project.Project
@@ -16,6 +17,7 @@ import com.intellij.psi.impl.source.PsiFileImpl
 import com.intellij.psi.templateLanguages.ConfigurableTemplateLanguageFileViewProvider
 import com.intellij.psi.templateLanguages.TemplateDataElementType
 import com.intellij.psi.templateLanguages.TemplateDataLanguageMappings
+import com.intellij.psi.templateLanguages.TemplateDataModifications
 import com.intellij.psi.tree.IElementType
 
 internal fun templateDataLanguage(project: Project?, file: VirtualFile?): Language {
@@ -39,10 +41,7 @@ class TeraFileViewProvider(
 
     companion object {
         val OUTER = IElementType("TERA_OUTER", TeraLanguage)
-        private val TEMPLATE_DATA = TemplateDataElementType(
-            "TERA_TEMPLATE_DATA", TeraLanguage, TeraTokenTypes.OUTER_TEXT,
-            OUTER,
-        )
+        private val TEMPLATE_DATA = TeraTemplateDataElementType()
     }
 
     override fun getBaseLanguage(): Language = TeraLanguage
@@ -68,4 +67,57 @@ class TeraFileViewProviderFactory : FileViewProviderFactory {
     override fun createFileViewProvider(
         file: VirtualFile, language: Language?, manager: PsiManager, eventSystemEnabled: Boolean,
     ): FileViewProvider = TeraFileViewProvider(manager, file, eventSystemEnabled)
+}
+
+/**
+ * The text the embedded language (HTML, JavaScript, CSS) is parsed from: the template's own markup is cut out of it. A
+ * `{{ }}` stands where a value is, as in `window.locale = {{ locale | tojson }};` or `color: {{ color }}`, so a
+ * placeholder identifier is put in its place while parsing and removed again afterwards. Without it JavaScript reports
+ * "Expression expected". `{% %}` and `{# #}` stand for no value and are only cut out.
+ */
+private class TeraTemplateDataElementType : TemplateDataElementType(
+    "TERA_TEMPLATE_DATA", TeraLanguage, TeraTokenTypes.OUTER_TEXT, TeraFileViewProvider.OUTER,
+) {
+    override fun collectTemplateModifications(sourceCode: CharSequence, baseLexer: Lexer): TemplateDataModifications {
+        // The platform applies these in order, so the placeholder goes right before the range of its `{{`.
+        val modifications = TemplateDataModifications()
+        baseLexer.start(sourceCode)
+        while (true) {
+            val type = baseLexer.tokenType ?: break
+            com.intellij.openapi.progress.ProgressManager.checkCanceled()
+            if (type == TeraTokenTypes.OUTER_TEXT) {
+                modifications.addAll(appendCurrentTemplateToken(baseLexer.tokenEnd, baseLexer.tokenSequence))
+            } else {
+                if (type == TeraTokenTypes.VARIABLE_START) modifications.addRangeToRemove(baseLexer.tokenStart, PLACEHOLDER)
+                modifications.addOuterRange(com.intellij.openapi.util.TextRange.create(baseLexer.tokenStart, baseLexer.tokenEnd))
+            }
+            baseLexer.advance()
+        }
+        return modifications
+    }
+
+    private companion object {
+        const val PLACEHOLDER = "TeraPlaceholder"
+    }
+}
+
+/**
+ * Languages injected into a template's HTML, such as the JSON of `<script type="application/ld+json">`, are parsed from
+ * the finished HTML tree, where `{{ }}` and `{% %}` are already cut out: `{"name": {{ name | tojson }}, "n": 1}` reaches
+ * the JSON parser as `{"name": , "n": 1}`. Their syntax errors are therefore not shown when the injected text sits in
+ * template markup. JavaScript and CSS are not affected: they are parsed with a placeholder in the markup's place.
+ */
+class TeraInjectedErrorFilter : com.intellij.codeInsight.highlighting.HighlightErrorFilter() {
+    override fun shouldHighlightErrorElement(element: com.intellij.psi.PsiErrorElement): Boolean {
+        val file = element.containingFile ?: return true
+        val injections = com.intellij.lang.injection.InjectedLanguageManager.getInstance(file.project)
+        if (!injections.isInjectedFragment(file)) return true
+        val host = injections.getInjectionHost(file) ?: return true
+        if (host.containingFile?.viewProvider !is TeraFileViewProvider) return true
+        val range = host.textRange
+        val text = host.containingFile.viewProvider.contents
+        if (range.endOffset > text.length) return true
+        val hostText = text.subSequence(range.startOffset, range.endOffset)
+        return !(hostText.contains("{{") || hostText.contains("{%") || hostText.contains("{#"))
+    }
 }
