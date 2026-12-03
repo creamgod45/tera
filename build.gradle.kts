@@ -81,6 +81,7 @@ intellijPlatform {
               <li><b>Fixes an error in RustRover and CLion</b>: "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". The Rust integration was missing from 1.4.0, so variables from your Rust code did not work.</li>
               <li><b>Fixes</b> "Read access is allowed from inside read-action only" when a Laravel view uses <code>extends</code>, <code>include</code> or <code>import</code>.</li>
               <li><b>JavaScript and CSS in templates</b>: <code>{{ }}</code> where a value is expected, such as <code>window.locale = {{ locale | tojson }};</code>, no longer shows "Expression expected". This covers every <code>&lt;script type&gt;</code>, <code>&lt;style&gt;</code> and <code>style=""</code>, and JSON-LD with <code>{{ }}</code>.</li>
+              <li><b>Laravel views</b>: variables added later with <code>page = page.with_html("name", ..)</code> in the handler are now known to the view.</li>
               <li><b>Settings page</b>: groups for Template Mode and Tera Templates, wrapped descriptions, and a Template roots box of normal size.</li>
             </ul>
             <hr/>
@@ -88,6 +89,7 @@ intellijPlatform {
               <li><b>修正 RustRover／CLion 的錯誤</b>：「Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)」。1.4.0 漏掉了 Rust 整合，所以來自 Rust 程式碼的變數無法使用。</li>
               <li><b>修正</b> Laravel view 使用 <code>extends</code>、<code>include</code>、<code>import</code> 時出現的「Read access is allowed from inside read-action only」。</li>
               <li><b>模板裡的 JavaScript 與 CSS</b>：<code>{{ }}</code> 出現在需要值的位置（例如 <code>window.locale = {{ locale | tojson }};</code>）不再顯示「Expression expected」，涵蓋各種 <code>&lt;script type&gt;</code>、<code>&lt;style&gt;</code>、<code>style=""</code>，以及含 <code>{{ }}</code> 的 JSON-LD。</li>
+              <li><b>Laravel view</b>：handler 之後才用 <code>page = page.with_html("name", ..)</code> 加入的變數，view 現在也認得。</li>
               <li><b>設定頁</b>：分成 Template Mode 與 Tera Templates 兩組，說明文字會換行，Template roots 文字框恢復正常大小。</li>
             </ul>
             <h3>1.4.0</h3>

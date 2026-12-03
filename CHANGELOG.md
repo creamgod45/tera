@@ -18,6 +18,9 @@ pull request 1 into `dev`); commits are given by their short hash.
   `<script>` of every `type` (`text/javascript`, `application/javascript`, `module`, `text/babel`, …), `<style>`, `style=""`
   and `onclick=""`. JSON in `<script type="application/ld+json">` is parsed after the markup is cut out, so its syntax
   errors are not shown where the JSON contains `{{ }}` or `{% %}`; a mistake in plain JSON is still reported.
+- Laravel views: markup added to a view after it is created, such as `page = page.with_html("stateless_attrs", ..)` in a
+  later statement or inside an `if let`, was not known to the view, so those variables were missing from completion and
+  hover. The variable that holds the view (`let mut page = view(..)`) is now followed through the rest of the function.
 - The settings page: two groups (Template Mode, Tera Templates), descriptions that wrap, and a Template roots box that no
   longer fills the page.
 - Backslashes in a string of `data! { .. }` were scanned wrongly (no key was affected).
