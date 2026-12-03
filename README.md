@@ -368,11 +368,22 @@ original assets.
 Reports: `build/reports/tests/test/index.html` and `build/test-results/test/`.
 A subsequent test run replaces these reports; copy them before switching suites.
 
+## Build a release
+
+The Rust integration (`src/rust`) is compiled only when a local RustRover is found, so build a release with it:
+
+```bash
+bash ./gradlew test buildPlugin -PrustRoverHome=/Applications/RustRover.app -Prelease=true
+```
+
+`-Prelease=true` makes the build fail instead of packaging a plugin without the Rust integration, which in RustRover and
+CLion logs "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)".
+
 ## Install a local build
 
 Build the ZIP, then in the IDE open **Settings → Plugins → gear menu → Install
-Plugin from Disk**, select `build/distributions/tera-1.2.0.zip`, and restart if
-prompted. This replaces the installed plugin with the same ID (`com.tera.tera`).
+Plugin from Disk**, select `build/distributions/tera-<version>.zip`, and restart if
+prompted. This replaces the installed plugin with the same ID (`com.creamgod45.tera.studio`).
 To return to the Marketplace version, uninstall the local build and reinstall Tera.
 
 A fork's ZIP/release is not an official JetBrains Marketplace update. Publishing

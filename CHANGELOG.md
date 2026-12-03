@@ -3,6 +3,26 @@
 All notable changes to the Tera plugin. The first section is this branch (`codex/fix-tera-trimming-and-named-closers`,
 pull request 1 into `dev`); commits are given by their short hash.
 
+## 1.4.1
+
+### Fixes
+
+- RustRover and CLion reported "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". The 1.4.0
+  package was built without the Rust integration (`src/rust`), because that source set is only compiled when a local
+  RustRover is found. 1.4.1 includes it, so variables from Rust code, template names in Rust strings and the gutter icons work again.
+- "Read access is allowed from inside read-action only" in a Laravel view with `extends`, `include` or `import`: the views
+  a template names are now read before the check runs on its background thread.
+- JavaScript and CSS in a template: `{{ }}` where a value is expected (`window.locale = {{ locale | tojson }};`,
+  `trans_export(..) | tojson`, `color: {{ color }}`) was reported as "Expression expected". A placeholder identifier now
+  stands in for it while the embedded language is parsed and is removed again, so the page text is unchanged. This covers
+  `<script>` of every `type` (`text/javascript`, `application/javascript`, `module`, `text/babel`, …), `<style>`, `style=""`
+  and `onclick=""`. JSON in `<script type="application/ld+json">` is parsed after the markup is cut out, so its syntax
+  errors are not shown where the JSON contains `{{ }}` or `{% %}`; a mistake in plain JSON is still reported.
+- The settings page: two groups (Template Mode, Tera Templates), descriptions that wrap, and a Template roots box that no
+  longer fills the page.
+- Backslashes in a string of `data! { .. }` were scanned wrongly (no key was affected).
+- Build: `-Prelease=true` makes `buildPlugin` fail when the Rust integration cannot be compiled, instead of packaging without it.
+
 ## 1.4.0
 
 ### Name

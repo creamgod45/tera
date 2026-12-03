@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tera"
-version = "1.4.0"
+version = "1.4.1"
 
 repositories {
     mavenCentral()
@@ -20,6 +20,15 @@ repositories {
 val rustRoverHomeProperty = providers.gradleProperty("rustRoverHome").orNull
 val rustPluginLib = (rustRoverHomeProperty?.let(::file) ?: file("${System.getProperty("user.home")}/Applications/RustRover.app"))
     .resolve("Contents/plugins/intellij-rust/lib").takeIf { it.isDirectory }
+
+// A release must carry the Rust integration: without it the plugin works in RustRover and CLion only partly and logs
+// "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". `-Prelease=true` refuses to package without it.
+if (providers.gradleProperty("release").orNull == "true" && rustPluginLib == null &&
+    gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "buildPlugin" }
+) {
+    throw GradleException("No Rust plugin classes found, so src/rust would be left out of the plugin. " +
+        "Build with -PrustRoverHome=/path/to/RustRover.app (or put RustRover at ~/Applications/RustRover.app).")
+}
 
 sourceSets {
     main { if (rustPluginLib != null) kotlin.srcDir("src/rust/kotlin") }
@@ -67,6 +76,20 @@ intellijPlatform {
         }
 
         changeNotes = """
+            <h3>1.4.1</h3>
+            <ul>
+              <li><b>Fixes an error in RustRover and CLion</b>: "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". The Rust integration was missing from 1.4.0, so variables from your Rust code did not work.</li>
+              <li><b>Fixes</b> "Read access is allowed from inside read-action only" when a Laravel view uses <code>extends</code>, <code>include</code> or <code>import</code>.</li>
+              <li><b>JavaScript and CSS in templates</b>: <code>{{ }}</code> where a value is expected, such as <code>window.locale = {{ locale | tojson }};</code>, no longer shows "Expression expected". This covers every <code>&lt;script type&gt;</code>, <code>&lt;style&gt;</code> and <code>style=""</code>, and JSON-LD with <code>{{ }}</code>.</li>
+              <li><b>Settings page</b>: groups for Template Mode and Tera Templates, wrapped descriptions, and a Template roots box of normal size.</li>
+            </ul>
+            <hr/>
+            <ul>
+              <li><b>修正 RustRover／CLion 的錯誤</b>：「Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)」。1.4.0 漏掉了 Rust 整合，所以來自 Rust 程式碼的變數無法使用。</li>
+              <li><b>修正</b> Laravel view 使用 <code>extends</code>、<code>include</code>、<code>import</code> 時出現的「Read access is allowed from inside read-action only」。</li>
+              <li><b>模板裡的 JavaScript 與 CSS</b>：<code>{{ }}</code> 出現在需要值的位置（例如 <code>window.locale = {{ locale | tojson }};</code>）不再顯示「Expression expected」，涵蓋各種 <code>&lt;script type&gt;</code>、<code>&lt;style&gt;</code>、<code>style=""</code>，以及含 <code>{{ }}</code> 的 JSON-LD。</li>
+              <li><b>設定頁</b>：分成 Template Mode 與 Tera Templates 兩組，說明文字會換行，Template roots 文字框恢復正常大小。</li>
+            </ul>
             <h3>1.4.0</h3>
             <p>The plugin is now <b>Tera &amp; MiniJinja Studio</b> (formerly Tera Template Studio): it adds MiniJinja, the engine of Laravel for Rust views.</p>
             <ul>
