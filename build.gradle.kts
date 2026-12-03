@@ -23,11 +23,14 @@ val rustPluginLib = (rustRoverHomeProperty?.let(::file) ?: file("${System.getPro
 
 // A release must carry the Rust integration: without it the plugin works in RustRover and CLion only partly and logs
 // "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". `-Prelease=true` refuses to package without it.
-if (providers.gradleProperty("release").orNull == "true" && rustPluginLib == null &&
-    gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "buildPlugin" }
-) {
-    throw GradleException("No Rust plugin classes found, so src/rust would be left out of the plugin. " +
-        "Build with -PrustRoverHome=/path/to/RustRover.app (or put RustRover at ~/Applications/RustRover.app).")
+// It looks at the resolved task graph, not at the task names typed, so `signPlugin` and `publishPlugin`, which run
+// `buildPlugin` first, are covered too.
+val releaseBuild = providers.gradleProperty("release").orNull == "true"
+gradle.taskGraph.whenReady {
+    if (releaseBuild && rustPluginLib == null && hasTask(":buildPlugin")) {
+        throw GradleException("No Rust plugin classes found, so src/rust would be left out of the plugin. " +
+            "Build with -PrustRoverHome=/path/to/RustRover.app (or put RustRover at ~/Applications/RustRover.app).")
+    }
 }
 
 sourceSets {

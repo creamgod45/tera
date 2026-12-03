@@ -24,7 +24,8 @@ pull request 1 into `dev`); commits are given by their short hash.
 - The settings page: two groups (Template Mode, Tera Templates), descriptions that wrap, and a Template roots box that no
   longer fills the page.
 - Backslashes in a string of `data! { .. }` were scanned wrongly (no key was affected).
-- Build: `-Prelease=true` makes `buildPlugin` fail when the Rust integration cannot be compiled, instead of packaging without it.
+- Build: `-Prelease=true` makes the build fail when the Rust integration cannot be compiled, instead of packaging without
+  it. It looks at the resolved task graph, so `signPlugin` and `publishPlugin`, which run `buildPlugin` first, are covered too.
 
 ## 1.4.0
 

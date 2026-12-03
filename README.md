@@ -376,8 +376,8 @@ The Rust integration (`src/rust`) is compiled only when a local RustRover is fou
 bash ./gradlew test buildPlugin -PrustRoverHome=/Applications/RustRover.app -Prelease=true
 ```
 
-`-Prelease=true` makes the build fail instead of packaging a plugin without the Rust integration, which in RustRover and
-CLion logs "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)".
+`-Prelease=true` makes the build fail instead of packaging a plugin without the Rust integration (also for `signPlugin`
+and `publishPlugin`, which run `buildPlugin` first), which in RustRover and CLion logs "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)".
 
 ## Install a local build
 
