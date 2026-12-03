@@ -327,164 +327,164 @@ class TeraLaravelTest : BasePlatformTestCase() {
         assertEquals("posts.rs", route.file!!.name)
     }
 
-    companion object {
-        val JINJA_RS = """
-            use laravel::view::ViewConfig;
-            use laravel::view::minijinja::{Environment, Error, Value};
+    // Fixtures are members, not a companion object or top-level values: either would add a public class that JUnit
+    // tries to run as a test.
+    private val JINJA_RS = """
+        use laravel::view::ViewConfig;
+        use laravel::view::minijinja::{Environment, Error, Value};
 
-            pub fn register(views: &mut ViewConfig) {
-                views.minijinja(add_functions);
-            }
+        pub fn register(views: &mut ViewConfig) {
+            views.minijinja(add_functions);
+        }
 
-            /// Adds the component functions to a bare MiniJinja environment.
-            pub fn add_functions(environment: &mut Environment<'static>) {
-                environment.add_function("cg_badge", badge);
-                environment.add_function("cg_button", button);
-                environment.add_function("cg_icon", icon);
-            }
+        /// Adds the component functions to a bare MiniJinja environment.
+        pub fn add_functions(environment: &mut Environment<'static>) {
+            environment.add_function("cg_badge", badge);
+            environment.add_function("cg_button", button);
+            environment.add_function("cg_icon", icon);
+        }
 
-            /// `cg_badge(label, color=, size=, icon=, rounded=, attrs={})`
-            fn badge(label: Value, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
+        /// `cg_badge(label, color=, size=, icon=, rounded=, attrs={})`
+        fn badge(label: Value, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
 
-            /// `cg_button(label, color=, size=, variant=, icon=, icon_position=, icon_only=, disabled=,
-            /// type=, name=, value=, attrs={})`. `icon_only` is `true` or the accessible label.
-            fn button(label: Value, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
+        /// `cg_button(label, color=, size=, variant=, icon=, icon_position=, icon_only=, disabled=,
+        /// type=, name=, value=, attrs={})`. `icon_only` is `true` or the accessible label.
+        fn button(label: Value, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
 
-            fn icon(name: &str, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
-        """.trimIndent()
+        fn icon(name: &str, kwargs: Kwargs) -> Result<Value, Error> { todo!() }
+    """.trimIndent()
 
-        val HANDLER_RS = """
-            pub async fn show(Query(query): Query<ShowcaseQuery>) -> View {
-                let selected = query.color.unwrap_or(Color::Primary);
+    private val HANDLER_RS = """
+        pub async fn show(Query(query): Query<ShowcaseQuery>) -> View {
+            let selected = query.color.unwrap_or(Color::Primary);
 
-                view("showcase", data! { selected => selected.as_str() })
-                    .with_html("color_badges", color_badges(selected))
-                    .with_html("color_picker", color_picker(selected))
-            }
-        """.trimIndent()
+            view("showcase", data! { selected => selected.as_str() })
+                .with_html("color_badges", color_badges(selected))
+                .with_html("color_picker", color_picker(selected))
+        }
+    """.trimIndent()
 
-        val SITE_HTML = """
-            <!DOCTYPE html>
-            <html lang="zh-Hant">
-                <head>
-                    <title>{% block title %}{{ app_name }}{% endblock %}</title>
-                    {{ vite("resources/css/site.css") }}
-                </head>
-                <body>
-                    {% block content %}{% endblock %}
-                </body>
-            </html>
-        """.trimIndent()
+    private val SITE_HTML = """
+        <!DOCTYPE html>
+        <html lang="zh-Hant">
+            <head>
+                <title>{% block title %}{{ app_name }}{% endblock %}</title>
+                {{ vite("resources/css/site.css") }}
+            </head>
+            <body>
+                {% block content %}{% endblock %}
+            </body>
+        </html>
+    """.trimIndent()
 
-        val APP_HTML = """
-            <!DOCTYPE html>
-            <html lang="en">
-                <head>
-                    {{ vite_react_refresh() }}
-                    {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
-                    {{ inertia_head }}
-                </head>
-                <body class="antialiased">
-                    {{ inertia }}
-                </body>
-            </html>
-        """.trimIndent()
+    private val APP_HTML = """
+        <!DOCTYPE html>
+        <html lang="en">
+            <head>
+                {{ vite_react_refresh() }}
+                {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+                {{ inertia_head }}
+            </head>
+            <body class="antialiased">
+                {{ inertia }}
+            </body>
+        </html>
+    """.trimIndent()
 
-        val SHOWCASE_HTML = """
-            {% extends "layouts.site" %}
+    private val SHOWCASE_HTML = """
+        {% extends "layouts.site" %}
 
-            {% block title %}cg-component · Rust{% endblock %}
+        {% block title %}cg-component · Rust{% endblock %}
 
-            {% block content %}
-                <main>
-                    <div class="flex">
-                        {{ cg_badge("Component", color="primary") }}
-                        {{ cg_badge("Draft", color="warning", icon="warning") }}
-                        {{ cg_button("關閉", variant="ghost", color="neutral", size="sm", icon="x", icon_only=true) }}
-                    </div>
-                    <p>目前選擇：{{ cg_badge(selected, color=selected) }}</p>
-                    <form method="GET" action="/components">{{ color_picker }}</form>
-                    <div>{{ color_badges }}</div>
-                </main>
-            {% endblock %}
-        """.trimIndent()
+        {% block content %}
+            <main>
+                <div class="flex">
+                    {{ cg_badge("Component", color="primary") }}
+                    {{ cg_badge("Draft", color="warning", icon="warning") }}
+                    {{ cg_button("關閉", variant="ghost", color="neutral", size="sm", icon="x", icon_only=true) }}
+                </div>
+                <p>目前選擇：{{ cg_badge(selected, color=selected) }}</p>
+                <form method="GET" action="/components">{{ color_picker }}</form>
+                <div>{{ color_badges }}</div>
+            </main>
+        {% endblock %}
+    """.trimIndent()
 
-        val GUIDE_EXAMPLES = """
-            {% extends "layouts.site" %}
-            {% import "components" as ui %}
-            {% from "components.button" import button %}
+    private val GUIDE_EXAMPLES = """
+        {% extends "layouts.site" %}
+        {% import "components" as ui %}
+        {% from "components.button" import button %}
 
-            {% block content %}
-            <h1>Hello, {{ name|upper }}. You have {{ orders|length }} orders.</h1>
-            <article>{{ post.body_html|safe }}</article>
-            {{ tags|join(", ") }}
-            {% if user is defined and user is not none %}Hello, {{ user.name }}{% else %}Hello, guest{% endif %}
-            <title>{{ title|default(app_name) }}</title>
-            <div x-data="{ points: {{ points|js }} }"></div>
-            <script>const points = {{ points|js }};</script>
-            {% raw %}<div>Hello, {{ name }}.</div>{% endraw %}
-            {# This comment won't be in the page. #}
-            {{ "Hello" }} {{ 'world' }} {{ 42 }} {{ 3.14 }} {{ true }} {{ none }}
-            {% set colors = ["red", "green"] %}
-            {% set sizes = {"small": 12, "large": 18} %}
-            {{ user["first-name"] }} {{ orders[0].number }} {{ orders[-1].number }} {{ items[1:3]|join(", ") }}
-            {{ "Order #" ~ order.id }} {{ 7 // 2 }} {{ 2 ** 3 }} {{ "Active" if user.active else "Inactive" }}
-            {% if orders|length == 1 %}One.{% elif orders %}{{ orders|length }}{% else %}None.{% endif %}
-            {% if loop_index is divisibleby(3) %}<hr>{% endif %}
-            <ul>{% for user in users %}<li>{{ user.name }}</li>{% else %}<li>No users.</li>{% endfor %}</ul>
-            {% for name, score in scores|items %}{{ name }}: {{ score }}{% endfor %}
-            {% for user in users if user.active %}
-                {% if loop.index > 10 %}{% break %}{% endif %}
-                {% if loop.first %}{% continue %}{% endif %}
-                <li class="{{ loop.cycle("odd", "even") }}">{{ user.name }}</li>
-            {% endfor %}
-            {% set total = orders|map(attribute="total")|sum %}
-            {% set greeting %}Welcome back, {{ user.name }}!{% endset %}
-            {% with heading = "Users", count = users|length %}<h2>{{ heading }} ({{ count }})</h2>{% endwith %}
-            {% set totals = namespace(paid=0) %}
-            {% for order in orders if order.paid %}{% set totals.paid = totals.paid + order.total %}{% endfor %}
-            Paid: {{ totals.paid }}
-            {% include "partials.nav" %}
-            {% with heading = "Users" %}{% include "partials.header" %}{% endwith %}
-            {% include "partials.promo" ignore missing %}
-            {{ ui.button("Save", type="submit") }}
-            {% call ui.card("Orders") %}<p>{{ orders|length }} this week</p>{% endcall %}
-            {% call button(variant="ghost", attrs={"class": "mr-2", "type": "submit", "data-order": order.id, "disabled": not order.can_ship}) %}
-                Ship order
-            {% endcall %}
-            {{ vite("resources/css/app.css") }}
-            <script nonce="{{ csp_nonce() }}"></script>
-            <a href="{{ url("/about") }}">About us</a>
-            <a href="{{ route("posts::show", post) }}">{{ post.title }}</a>
-            {{ route("posts::index", page=2) }}
-            {{ vendor_asset("inspire", "inspire.css") }}
-            <form method="POST" action="/profile">{{ csrf_field() }}<input type="hidden" name="_method" value="DELETE"></form>
-            <meta name="csrf-token" content="{{ csrf_token() }}">
-            <input name="email" value="{{ old("email", user.email) }}" class="{{ "invalid" if error("email") }}">
-            {% if error("email") %}<p class="error">{{ error("email") }}</p>{% endif %}
-            {{ error("email", form="login") }}
-            {% if errors %}{% for message in errors.email %}{{ message }}{% endfor %}{% endif %}
-            {% if session("status") %}<div class="alert">{{ session("status") }}</div>{% endif %}
-            {{ name|title }} {{ users|selectattr("active")|map(attribute="email")|join(", ") }}
-            {{ "%s of %s"|format(page_no, pages) }} {{ price|round(2) }}
-            {{ created_at|date("%b %-d, %H:%M") }} {{ created_at|date(tz="America/Chicago") }}
-            {{ post.created_at|for_humans }} {{ post.created_at|compact_for_humans }}
-            {% for k, v in m|dictsort %}{{ k }}{{ v }}{% endfor %}
-            {% for i in range(1, 6) %}{{ i }}{% endfor %}
-            {{ dict(size="large", color="red") }}
-            {% if feature("new-dashboard") %}new{% endif %}
-            <pre>{{ debug() }}</pre>
-            <ul>
-                {%- for item in items %}
-                <li>{{ item }}</li>
-                {%- endfor %}
-            </ul>
-            {% endblock %}
+        {% block content %}
+        <h1>Hello, {{ name|upper }}. You have {{ orders|length }} orders.</h1>
+        <article>{{ post.body_html|safe }}</article>
+        {{ tags|join(", ") }}
+        {% if user is defined and user is not none %}Hello, {{ user.name }}{% else %}Hello, guest{% endif %}
+        <title>{{ title|default(app_name) }}</title>
+        <div x-data="{ points: {{ points|js }} }"></div>
+        <script>const points = {{ points|js }};</script>
+        {% raw %}<div>Hello, {{ name }}.</div>{% endraw %}
+        {# This comment won't be in the page. #}
+        {{ "Hello" }} {{ 'world' }} {{ 42 }} {{ 3.14 }} {{ true }} {{ none }}
+        {% set colors = ["red", "green"] %}
+        {% set sizes = {"small": 12, "large": 18} %}
+        {{ user["first-name"] }} {{ orders[0].number }} {{ orders[-1].number }} {{ items[1:3]|join(", ") }}
+        {{ "Order #" ~ order.id }} {{ 7 // 2 }} {{ 2 ** 3 }} {{ "Active" if user.active else "Inactive" }}
+        {% if orders|length == 1 %}One.{% elif orders %}{{ orders|length }}{% else %}None.{% endif %}
+        {% if loop_index is divisibleby(3) %}<hr>{% endif %}
+        <ul>{% for user in users %}<li>{{ user.name }}</li>{% else %}<li>No users.</li>{% endfor %}</ul>
+        {% for name, score in scores|items %}{{ name }}: {{ score }}{% endfor %}
+        {% for user in users if user.active %}
+            {% if loop.index > 10 %}{% break %}{% endif %}
+            {% if loop.first %}{% continue %}{% endif %}
+            <li class="{{ loop.cycle("odd", "even") }}">{{ user.name }}</li>
+        {% endfor %}
+        {% set total = orders|map(attribute="total")|sum %}
+        {% set greeting %}Welcome back, {{ user.name }}!{% endset %}
+        {% with heading = "Users", count = users|length %}<h2>{{ heading }} ({{ count }})</h2>{% endwith %}
+        {% set totals = namespace(paid=0) %}
+        {% for order in orders if order.paid %}{% set totals.paid = totals.paid + order.total %}{% endfor %}
+        Paid: {{ totals.paid }}
+        {% include "partials.nav" %}
+        {% with heading = "Users" %}{% include "partials.header" %}{% endwith %}
+        {% include "partials.promo" ignore missing %}
+        {{ ui.button("Save", type="submit") }}
+        {% call ui.card("Orders") %}<p>{{ orders|length }} this week</p>{% endcall %}
+        {% call button(variant="ghost", attrs={"class": "mr-2", "type": "submit", "data-order": order.id, "disabled": not order.can_ship}) %}
+            Ship order
+        {% endcall %}
+        {{ vite("resources/css/app.css") }}
+        <script nonce="{{ csp_nonce() }}"></script>
+        <a href="{{ url("/about") }}">About us</a>
+        <a href="{{ route("posts::show", post) }}">{{ post.title }}</a>
+        {{ route("posts::index", page=2) }}
+        {{ vendor_asset("inspire", "inspire.css") }}
+        <form method="POST" action="/profile">{{ csrf_field() }}<input type="hidden" name="_method" value="DELETE"></form>
+        <meta name="csrf-token" content="{{ csrf_token() }}">
+        <input name="email" value="{{ old("email", user.email) }}" class="{{ "invalid" if error("email") }}">
+        {% if error("email") %}<p class="error">{{ error("email") }}</p>{% endif %}
+        {{ error("email", form="login") }}
+        {% if errors %}{% for message in errors.email %}{{ message }}{% endfor %}{% endif %}
+        {% if session("status") %}<div class="alert">{{ session("status") }}</div>{% endif %}
+        {{ name|title }} {{ users|selectattr("active")|map(attribute="email")|join(", ") }}
+        {{ "%s of %s"|format(page_no, pages) }} {{ price|round(2) }}
+        {{ created_at|date("%b %-d, %H:%M") }} {{ created_at|date(tz="America/Chicago") }}
+        {{ post.created_at|for_humans }} {{ post.created_at|compact_for_humans }}
+        {% for k, v in m|dictsort %}{{ k }}{{ v }}{% endfor %}
+        {% for i in range(1, 6) %}{{ i }}{% endfor %}
+        {{ dict(size="large", color="red") }}
+        {% if feature("new-dashboard") %}new{% endif %}
+        <pre>{{ debug() }}</pre>
+        <ul>
+            {%- for item in items %}
+            <li>{{ item }}</li>
+            {%- endfor %}
+        </ul>
+        {% endblock %}
 
-            {% block sidebar %}
-                {{ super() }}
-                <p>Filter users by role.</p>
-            {% endblock %}
-        """.trimIndent()
-    }
+        {% block sidebar %}
+            {{ super() }}
+            <p>Filter users by role.</p>
+        {% endblock %}
+    """.trimIndent()
 }

@@ -206,9 +206,20 @@ object TeraLaravel {
                 val rest = text.substring(m.range.last + 1).take(4000)
                 val statement = rest.substring(0, statementEnd(rest))
                 dataKeys(statement).forEach { fields.putIfAbsent(it, TeraField(it, TeraType.Unknown, null, "passed by `view(\"${m.groupValues[1]}\", ..)` in ${file.name}")) }
-                WITH_HTML.findAll(statement).forEach {
+                fun html(slice: String) = WITH_HTML.findAll(slice).forEach {
                     val k = it.groupValues[1]
                     fields.putIfAbsent(k, TeraField(k, TeraType.Scalar("html"), "Html", "trusted markup passed with `with_html(\"$k\", ..)` in ${file.name}"))
+                }
+                html(statement)
+                // `let mut page = view(..); if .. { page = page.with_html("x", ..); }`: markup added to the view later on.
+                boundVariable(text, m.range.first)?.let { variable ->
+                    val after = text.substring(m.range.last + 1 + statement.length).take(8000)
+                    val body = after.substring(0, functionEnd(after))
+                    val use = Regex("""\b${Regex.escape(variable)}\b\s*(?:=\s*${Regex.escape(variable)}\b\s*)?\.with_html\(""")
+                    for (u in use.findAll(body)) {
+                        val slice = body.substring(u.range.first)
+                        html(slice.substring(0, statementEnd(slice, startDepth = 0)))
+                    }
                 }
                 viewData.add(ViewData(m.groupValues[1], fields.values.toList(), file))
             }
@@ -235,12 +246,21 @@ object TeraLaravel {
         return null
     }
 
+    /** The variable `let mut page = view(..)` or `page = view(..)` binds, for the `view(` at [at]; null when it is not bound. */
+    internal fun boundVariable(text: String, at: Int): String? {
+        val lineStart = text.lastIndexOf('\n', at - 1) + 1
+        return Regex("""(?:let\s+(?:mut\s+)?)?([a-z_]\w*)\s*(?::\s*[\w:<>]+\s*)?=\s*$""").find(text.substring(lineStart, at))?.groupValues?.get(1)
+    }
+
+    /** Where the function whose body starts [text] ends: the next closing brace in the first column, else the end. */
+    internal fun functionEnd(text: String): Int = Regex("""\n\}""").find(text)?.range?.first ?: text.length
+
     /**
      * Where the statement around a `view(` call ends, [text] starting inside its parentheses: the first `;`, an unmatched
      * closing bracket, or a line break not followed by a `.method(..)` chain.
      */
-    private fun statementEnd(text: String): Int {
-        var depth = 1
+    private fun statementEnd(text: String, startDepth: Int = 1): Int {
+        var depth = startDepth
         var i = 0
         var inString = false
         while (i < text.length) {
