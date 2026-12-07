@@ -18,6 +18,10 @@ class TeraMiniJinjaEnv(
     val viewNames: () -> List<String> = { emptyList() },
     val routes: () -> List<TeraLaravel.Route> = { emptyList() },
     val assets: () -> List<String> = { emptyList() },
+    /** Where the Rust code passes the variable [name] to this view (`data! { name => .. }`, `.with_html("name", ..)`). */
+    val variableTargets: (String) -> List<com.intellij.psi.PsiElement> = { emptyList() },
+    /** Where the view [name] would be created, for a quick fix; null when it cannot be (or is not known to be). */
+    val viewPlace: (String) -> TeraLaravel.ViewPlace? = { null },
 ) {
     fun macrosOf(path: String): List<MacroDef>? = templates(path)?.takeIf { it.isNotEmpty() }?.flatMap { it.second }
 }
@@ -276,10 +280,39 @@ object TeraMiniJinjaAnalysis {
             val found = env.templates(name) ?: continue
             if (found.isEmpty()) {
                 val where = TeraLaravel.relativePath(name.substringAfter("::"))?.let { " (resources/views/$it)" }.orEmpty()
-                errors.add(TeraError("View '$name' not found$where", str.range, HighlightSeverity.ERROR))
+                val create = env.viewPlace(name)?.let { listOf(TeraCreateViewIntention(name, it)) }.orEmpty()
+                errors.add(TeraError("View '$name' not found$where", str.range, HighlightSeverity.ERROR, actions = create))
             }
         }
         return errors
+    }
+
+    // ── a variable nobody passes ─────────────────────────────────────────────
+
+    private val NOT_VARIABLES = TeraMiniJinja.EXPRESSION_WORDS + setOf("macro", "endmacro", "block", "endblock", "set", "for", "endfor", "in")
+
+    /**
+     * The variable under [offset] that the view uses but nothing defines: not set, looped, imported or a macro of the
+     * view, not a global, not passed by a handler. The name of a call (`f(..)`), a filter, a test, a field (`a.b`) and
+     * an argument name (`name=`) are not variables.
+     */
+    fun unknownVariableAt(text: String, offset: Int, env: TeraMiniJinjaEnv): String? {
+        val blocks = liveBlocks(text)
+        val b = blocks.firstOrNull { offset >= it.contentStart && offset <= it.contentEnd } ?: return null
+        val t = b.tokens
+        val i = t.indexOfFirst { it.type == TeraTokenTypes.IDENTIFIER && offset in it.range.startOffset..it.range.endOffset }
+        if (i < 0) return null
+        val tok = t[i]
+        val prev = t.getOrNull(i - 1)
+        val next = t.getOrNull(i + 1)
+        val first = t.firstOrNull()?.text
+        if (b.kind == '%' && first in setOf("macro", "import", "from", "extends", "include", "block", "endblock", "endmacro", "raw") && i <= 1) return null
+        if (isOp(prev, ".") || isOp(prev, "|") || isOp(next, "(") || isOp(next, "=") || word(prev, "is") ||
+            (word(prev, "not") && word(t.getOrNull(i - 2), "is"))) return null
+        val name = tok.text
+        if (name in NOT_VARIABLES || name in boundNames(blocks)) return null
+        if (name in TeraMiniJinja.GLOBALS.map { it.name } || env.context?.variables.orEmpty().any { it.name == name }) return null
+        return name
     }
 
     // ── keyword highlighting ─────────────────────────────────────────────────
@@ -391,6 +424,12 @@ object TeraMiniJinjaAnalysis {
             env.custom.firstOrNull { it.kind == "function" && it.def.name == tok.text }?.target?.let { return listOf(Target(null, -1, it)) }
         }
         if (isOp(prev, "|")) env.custom.firstOrNull { it.kind == "filter" && it.def.name == tok.text }?.target?.let { return listOf(Target(null, -1, it)) }
+        // A variable of the view: go to the Rust code that passes it, unless the template defines it itself.
+        // (`name=value` in a call names an argument, not a variable.)
+        if (tok.type == TeraTokenTypes.IDENTIFIER && !word(prev, "is") && !isOp(prev, "|") && !isOp(t.getOrNull(i + 1), "=") &&
+            tok.text !in boundNames(blocks)) {
+            return env.variableTargets(tok.text).map { Target(null, -1, it) }
+        }
         return emptyList()
     }
 

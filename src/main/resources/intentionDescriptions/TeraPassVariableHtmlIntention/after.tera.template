@@ -1,0 +1,1 @@
+<div>{{ content }}</div>  {# view("page", data! {}).with_html("content", content) #}

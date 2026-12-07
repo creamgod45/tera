@@ -67,4 +67,41 @@ class TeraLaravelViewDataTest : BasePlatformTestCase() {
             }
         """.trimIndent(), "pages/x"))
     }
+
+    /** Cmd/Ctrl+click on a variable of the view opens the Rust code that passes it. */
+    fun testGoToDeclarationOpensTheRustCodeThatPassesTheVariable() {
+        myFixture.addFileToProject("Cargo.toml", "[package]\nname = \"x\"\n\n[dependencies]\nlaravel-rust = \"0.1\"\n")
+        myFixture.addFileToProject("src/http/handlers/showcase.rs", """
+            pub async fn show(Query(query): Query<ShowcaseQuery>) -> View {
+                let mut page = view("showcase", data! { selected => selected.as_str(), count })
+                    .with_html("color_picker", color_picker(selected));
+                if let Some(user) = auth.user().await? {
+                    page = page.with_html("stateless_attrs", Html::raw(user.html()));
+                }
+                page
+            }
+        """.trimIndent())
+        val text = "{{ cg_badge(selected, color=selected) }} {{ color_picker }} {{ stateless_attrs }} {{ count }} {{ nothing }}" +
+            "{% set local = 1 %}{{ local }}"
+        val file = myFixture.addFileToProject("resources/views/showcase.html", text)
+        val env = TeraMiniJinjaIde.env(file)!!
+
+        fun targets(word: String, nth: Int = 0): List<String> {
+            var at = -1
+            repeat(nth + 1) { at = text.indexOf(word, at + 1) }
+            // Where it opens: the file and the text at the offset it navigates to (the Rust plugin's leaf is the whole string literal).
+            return TeraMiniJinjaAnalysis.definitionsAt(text, at + 1, env).map { t ->
+                val e = t.element!!
+                "${e.containingFile.name}:${e.containingFile.text.substring(e.textOffset).removePrefix("\"").take(word.length)}"
+            }
+        }
+
+        assertEquals(listOf("showcase.rs:selected"), targets("selected"))              // data! { selected => .. }
+        assertEquals(listOf("showcase.rs:count"), targets("count"))                    // shorthand `count`
+        assertEquals(listOf("showcase.rs:color_picker"), targets("color_picker"))  // with_html in the same statement
+        assertEquals(listOf("showcase.rs:stateless_attrs"), targets("stateless_attrs")) // with_html in a later statement
+        assertEquals(emptyList<String>(), targets("nothing"))                          // not passed anywhere
+        assertEquals(emptyList<String>(), targets("local"))                            // set in the template
+        assertEquals(emptyList<String>(), targets("color", 0))                         // `color=` names an argument
+    }
 }
