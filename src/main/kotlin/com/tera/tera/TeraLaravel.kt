@@ -5,6 +5,7 @@ import com.intellij.openapi.fileTypes.impl.FileTypeOverrider
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
@@ -107,6 +108,19 @@ object TeraLaravel {
         return resolve(project, app, name)
     }
 
+    /** Where a view would be created: the file [relative] to the existing directory [base] (directories on the way are made). */
+    class ViewPlace(val base: VirtualFile, val relative: String) {
+        val path: String get() = "${base.path}/$relative"
+    }
+
+    /** The place for a view that does not exist yet, or null when the name is not one (or its namespace is unknown). */
+    fun placeFor(project: Project?, app: App, name: String): ViewPlace? {
+        val ns = name.substringBefore("::", "")
+        val relative = relativePath(name.substringAfter("::")) ?: return null
+        if (ns.isNotEmpty()) return namespaceDirs(project, app, ns).firstOrNull()?.let { ViewPlace(it, relative) }
+        return app.views?.let { ViewPlace(it, relative) } ?: ViewPlace(app.root, "resources/views/$relative")
+    }
+
     /** The name `view(..)` uses for [file]: `layouts.site`, or `ns::name` for a namespace's view. */
     fun nameOf(project: Project?, app: App, file: VirtualFile): String? {
         if (file.extension != "html") return null
@@ -153,7 +167,21 @@ object TeraLaravel {
     class Route(val name: String, val file: VirtualFile, val offset: Int, val params: List<String>)
 
     /** Keys of the data a handler passes to a view: `view("showcase", data! { selected => .. }).with_html("x", ..)`. */
-    class ViewData(val view: String, val fields: List<TeraField>, val file: VirtualFile)
+    class ViewData(val view: String, val fields: List<TeraField>, val file: VirtualFile, val site: ViewSite? = null)
+
+    /**
+     * Where code can be put into a `view("..", ..)` call, as offsets in its file: [callEnd] is just after the closing
+     * parenthesis (a `.with_html(..)` goes there), [slot] is the data argument when it is `data! { .. }` or `()`.
+     */
+    class ViewSite(val callEnd: Int, val slot: Slot?)
+
+    sealed interface Slot {
+        /** `data! { .. }`: [close] is the offset of the closing bracket. */
+        class Data(val close: Int, val empty: Boolean) : Slot
+
+        /** `()`, which passes nothing. */
+        class Nothing(val start: Int, val end: Int) : Slot
+    }
 
     class Index(
         val registered: List<TeraCustomBuiltin>,
@@ -167,6 +195,9 @@ object TeraLaravel {
     fun index(project: Project): Index = CachedValuesManager.getManager(project).getCachedValue(project) {
         CachedValueProvider.Result.create(buildIndex(project), PsiModificationTracker.MODIFICATION_COUNT)
     }
+
+    /** A PSI leaf longer than this is not a precise place to open (plain text is one leaf for the whole file). */
+    private const val MAX_LEAF = 200
 
     private val REGISTER = Regex("""\.add_(function|filter|test)\(\s*"([A-Za-z_]\w*)"\s*,\s*""")
     private val NAMESPACE = Regex("""\.namespace\(\s*"([\w\-]+)"\s*,\s*(?:(?:laravel::)?embed!\(\s*)?"([^"]+)"""")
@@ -201,27 +232,39 @@ object TeraLaravel {
                 val base = if (embedded) crateRoot(file) ?: app.root else app.root
                 base.findFileByRelativePath(dir)?.takeIf { it.isDirectory }?.let { namespaces.getOrPut(m.groupValues[1]) { mutableListOf() }.add(it) }
             }
+            val rustFile by lazy { psi.findFile(file) }
             for (m in VIEW_CALL.findAll(text)) {
-                val fields = linkedMapOf<String, TeraField>()
+                // Every place that passes a name is kept, so Go to Declaration can offer them all; the first one is what hover shows.
+                val fields = mutableListOf<TeraField>()
                 val rest = text.substring(m.range.last + 1).take(4000)
                 val statement = rest.substring(0, statementEnd(rest))
-                dataKeys(statement).forEach { fields.putIfAbsent(it, TeraField(it, TeraType.Unknown, null, "passed by `view(\"${m.groupValues[1]}\", ..)` in ${file.name}")) }
-                fun html(slice: String) = WITH_HTML.findAll(slice).forEach {
-                    val k = it.groupValues[1]
-                    fields.putIfAbsent(k, TeraField(k, TeraType.Scalar("html"), "Html", "trusted markup passed with `with_html(\"$k\", ..)` in ${file.name}"))
+                val statementBase = m.range.last + 1
+                fun target(offset: Int, label: String): PsiElement? {
+                    val rust = rustFile ?: return null
+                    // The Rust plugin's own leaf when there is one; else (plain text) a target that opens the file at the offset.
+                    return rust.findElementAt(offset)?.takeIf { it.textLength <= MAX_LEAF } ?: TeraRustLocation(rust, offset, label)
                 }
-                html(statement)
+                dataKeyEntries(statement).forEach { (k, at) ->
+                    fields.add(TeraField(k, TeraType.Unknown, null, "passed by `view(\"${m.groupValues[1]}\", ..)` in ${file.name}", target(statementBase + at, k)))
+                }
+                fun html(slice: String, base: Int) = WITH_HTML.findAll(slice).forEach {
+                    val k = it.groupValues[1]
+                    fields.add(TeraField(k, TeraType.Scalar("html"), "Html", "trusted markup passed with `with_html(\"$k\", ..)` in ${file.name}",
+                        target(base + it.groups[1]!!.range.first, k)))
+                }
+                html(statement, statementBase)
                 // `let mut page = view(..); if .. { page = page.with_html("x", ..); }`: markup added to the view later on.
                 boundVariable(text, m.range.first)?.let { variable ->
-                    val after = text.substring(m.range.last + 1 + statement.length).take(8000)
+                    val afterBase = m.range.last + 1 + statement.length
+                    val after = text.substring(afterBase).take(8000)
                     val body = after.substring(0, functionEnd(after))
                     val use = Regex("""\b${Regex.escape(variable)}\b\s*(?:=\s*${Regex.escape(variable)}\b\s*)?\.with_html\(""")
                     for (u in use.findAll(body)) {
                         val slice = body.substring(u.range.first)
-                        html(slice.substring(0, statementEnd(slice, startDepth = 0)))
+                        html(slice.substring(0, statementEnd(slice, startDepth = 0)), afterBase + u.range.first)
                     }
                 }
-                viewData.add(ViewData(m.groupValues[1], fields.values.toList(), file))
+                viewData.add(ViewData(m.groupValues[1], fields, file, siteOf(text, m)))
             }
             handlersDir(app)?.let { dir ->
                 val rel = VfsUtilCore.getRelativePath(file, dir, '/') ?: return@let
@@ -244,6 +287,40 @@ object TeraLaravel {
             dir = dir.parent
         }
         return null
+    }
+
+    /** The offset of the bracket that closes the one at [open], skipping strings; -1 when it is not closed. */
+    internal fun matchingClose(text: String, open: Int): Int {
+        var depth = 0
+        var i = open
+        var inString = false
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                inString -> if (c == '\\') i++ else if (c == '"') inString = false
+                c == '"' -> inString = true
+                c == '(' || c == '{' || c == '[' -> depth++
+                c == ')' || c == '}' || c == ']' -> { depth--; if (depth == 0) return i }
+            }
+            i++
+        }
+        return -1
+    }
+
+    /** Where code can be inserted into the `view(` call matched by [m] (see [ViewSite]); null when its end is not found. */
+    private fun siteOf(text: String, m: MatchResult): ViewSite? {
+        val close = matchingClose(text, m.range.first + "view".length).takeIf { it >= 0 } ?: return null
+        val argument = m.range.last + 1
+        val slot: Slot? = when {
+            text.startsWith("()", argument) -> Slot.Nothing(argument, argument + 2)
+            text.startsWith("data!", argument) -> {
+                val open = text.indexOfAny(charArrayOf('{', '(', '['), argument).takeIf { it in argument..close }
+                val end = open?.let { matchingClose(text, it) }?.takeIf { it in 0..close }
+                if (open != null && end != null) Slot.Data(end, text.substring(open + 1, end).isBlank()) else null
+            }
+            else -> null
+        }
+        return ViewSite(close + 1, slot)
     }
 
     /** The variable `let mut page = view(..)` or `page = view(..)` binds, for the `view(` at [at]; null when it is not bound. */
@@ -279,18 +356,23 @@ object TeraLaravel {
     }
 
     /** The keys of the first `data! { a => .., b, c => .. }` in [statement]. */
-    internal fun dataKeys(statement: String): List<String> {
+    internal fun dataKeys(statement: String): List<String> = dataKeyEntries(statement).map { it.first }
+
+    /** The keys of the first `data! { .. }` in [statement], each with its offset in [statement]. */
+    internal fun dataKeyEntries(statement: String): List<Pair<String, Int>> {
         val start = statement.indexOf("data!").takeIf { it >= 0 } ?: return emptyList()
         val open = statement.indexOfAny(charArrayOf('{', '(', '['), start).takeIf { it >= 0 } ?: return emptyList()
-        val keys = mutableListOf<String>()
+        val keys = mutableListOf<Pair<String, Int>>()
         var depth = 0
         var segment = StringBuilder()
+        var segmentStart = open + 1
         var inString = false
-        fun flush() {
-            val s = segment.toString().trim()
+        fun flush(next: Int) {
+            val raw = segment.toString()
             segment = StringBuilder()
-            val key = s.substringBefore("=>").trim()
-            if (Regex("""[A-Za-z_]\w*""").matches(key)) keys.add(key)
+            val key = raw.substringBefore("=>").trim()
+            if (Regex("""[A-Za-z_]\w*""").matches(key)) keys.add(key to segmentStart + (raw.length - raw.trimStart().length))
+            segmentStart = next
         }
         var i = open + 1
         while (i < statement.length) {
@@ -308,8 +390,8 @@ object TeraLaravel {
             when (c) {
                 '"' -> { inString = true; segment.append(c) }
                 '(', '{', '[' -> { depth++; segment.append(c) }
-                ')', '}', ']' -> { if (depth == 0) { flush(); return keys }; depth--; segment.append(c) }
-                ',' -> if (depth == 0) flush() else segment.append(c)
+                ')', '}', ']' -> { if (depth == 0) { flush(i + 1); return keys }; depth--; segment.append(c) }
+                ',' -> if (depth == 0) flush(i + 1) else segment.append(c)
                 else -> segment.append(c)
             }
             i++
@@ -393,9 +475,13 @@ object TeraLaravel {
     // ── variables of a view ──────────────────────────────────────────────────
 
     /** What the handlers pass to the view [file] (by its name), as an incomplete context. */
+    fun viewData(project: Project, app: App, file: VirtualFile): List<ViewData> {
+        val name = nameOf(project, app, file) ?: return emptyList()
+        return index(project).viewData.filter { it.view == name || it.view == name.replace('.', '/') + ".html" }
+    }
+
     fun viewContext(project: Project, app: App, file: VirtualFile): TeraContextResult? {
-        val name = nameOf(project, app, file) ?: return null
-        val data = index(project).viewData.filter { it.view == name || it.view == name.replace('.', '/') + ".html" }
+        val data = viewData(project, app, file)
         if (data.isEmpty()) return null
         val byName = linkedMapOf<String, TeraField>()
         data.forEach { d -> d.fields.forEach { byName.putIfAbsent(it.name, it) } }
@@ -409,5 +495,21 @@ class TeraLaravelFileTypeOverrider : FileTypeOverrider {
         if (!file.isValid || file.isDirectory || file.extension != "html" || "/resources/" !in file.path) return null
         val app = TeraLaravel.appOf(file) ?: return null
         return if (app.isView(file)) TeraFileType else null
+    }
+}
+
+/** A place in a Rust file for Go to Declaration to open: [label] at [offset], when the IDE has no finer element for it. */
+class TeraRustLocation(private val rustFile: com.intellij.psi.PsiFile, private val offset: Int, private val label: String) :
+    com.intellij.psi.impl.FakePsiElement() {
+    override fun getParent(): PsiElement = rustFile
+    override fun getContainingFile(): com.intellij.psi.PsiFile = rustFile
+    override fun getName(): String = label
+    override fun getText(): String = label
+    override fun getTextOffset(): Int = offset
+    override fun getTextRange(): com.intellij.openapi.util.TextRange = com.intellij.openapi.util.TextRange(offset, offset + label.length)
+    override fun canNavigate(): Boolean = rustFile.virtualFile != null
+    override fun navigate(requestFocus: Boolean) {
+        val file = rustFile.virtualFile ?: return
+        com.intellij.openapi.fileEditor.OpenFileDescriptor(rustFile.project, file, offset).navigate(requestFocus)
     }
 }

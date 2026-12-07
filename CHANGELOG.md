@@ -5,6 +5,20 @@ pull request 1 into `dev`); commits are given by their short hash.
 
 ## 1.4.1
 
+### New
+
+- Laravel views: Cmd/Ctrl+click on a variable of the view (`selected`, `color_picker`) opens the Rust code that passes it,
+  `data! { selected => .. }` or `.with_html("color_picker", ..)`, also when it is added in a later statement. When several
+  handlers pass the same name, the IDE lists them. Without the Rust plugin the file opens at the right line too.
+- Laravel views: quick fixes (Alt+Enter), like Laravel Idea's.
+  - A view that does not exist, in `{% extends %}`, `{% include %}`, `{% import %}` and `{% from %}` and in the Rust
+    string of `view("pages.new", ..)` (marked as a warning there): **Create view** makes `resources/views/pages/new.html`,
+    or the directory of its namespace (`billing::receipt`), and opens it.
+  - A variable the view uses but no handler passes: **Pass 'x' to the view (data!)** puts `x` into the
+    `view("..", data! { .. })` that renders it (`data! {}` and `()` too, one item per line when the call is laid out
+    that way), and **Pass 'x' to the view as markup (with_html)** appends `.with_html("x", x)`. With several handlers a
+    list asks which one. The value is a local variable of the same name, which the Rust compiler then asks for.
+
 ### Fixes
 
 - RustRover and CLion reported "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". The 1.4.0

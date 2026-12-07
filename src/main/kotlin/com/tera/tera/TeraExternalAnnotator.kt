@@ -14,6 +14,8 @@ data class TeraError(
     val severity: HighlightSeverity,
     /** Quick fixes offered on this error. */
     val fixes: List<TeraFix> = emptyList(),
+    /** Other fixes offered on this error, which do more than edit this file (create a file, change Rust code). */
+    val actions: List<com.intellij.codeInsight.intention.IntentionAction> = emptyList(),
     /** Draw the range struck through, like a deprecated symbol. */
     val deprecated: Boolean = false,
 )
@@ -70,6 +72,7 @@ class TeraExternalAnnotator : ExternalAnnotator<TeraAnnotatorInput, List<TeraErr
             var builder = holder.newAnnotation(err.severity, err.message).range(err.range)
             if (err.deprecated) builder = builder.highlightType(com.intellij.codeInspection.ProblemHighlightType.LIKE_DEPRECATED)
             for (fix in err.fixes) builder = builder.withFix(TeraEditIntention(fix))
+            for (action in err.actions) builder = builder.withFix(action)
             builder.create()
         }
     }

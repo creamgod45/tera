@@ -1,0 +1,5 @@
+<html><body>
+Puts a variable the Laravel for Rust view uses, but no handler passes, into the <code>data! { .. }</code> of the
+<code>view(..)</code> call that renders it. A <code>view("name", ())</code> becomes <code>view("name", data! { name })</code>.
+The value is a local variable of that name; the Rust compiler asks for it. With several handlers, a list asks which one.
+</body></html>
