@@ -3,7 +3,7 @@
 All notable changes to the Tera plugin. The first section is this branch (`codex/fix-tera-trimming-and-named-closers`,
 pull request 1 into `dev`); commits are given by their short hash.
 
-## 1.4.1
+## 1.4.2
 
 ### New
 
@@ -18,6 +18,8 @@ pull request 1 into `dev`); commits are given by their short hash.
     `view("..", data! { .. })` that renders it (`data! {}` and `()` too, one item per line when the call is laid out
     that way), and **Pass 'x' to the view as markup (with_html)** appends `.with_html("x", x)`. With several handlers a
     list asks which one. The value is a local variable of the same name, which the Rust compiler then asks for.
+
+## 1.4.1
 
 ### Fixes
 

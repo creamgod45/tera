@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tera"
-version = "1.4.1"
+version = "1.4.2"
 
 repositories {
     mavenCentral()
@@ -79,10 +79,18 @@ intellijPlatform {
         }
 
         changeNotes = """
-            <h3>1.4.1</h3>
+            <h3>1.4.2</h3>
             <ul>
               <li><b>Laravel views, quick fixes (Alt+Enter)</b>: <b>Create view</b> for a view that does not exist (in a template, and in the Rust string of <code>view("pages.new", ..)</code>); <b>Pass 'x' to the view</b> for a variable no handler passes, into <code>data! {}</code> or as <code>with_html</code>.</li>
               <li><b>Laravel views</b>: Cmd/Ctrl+click on a variable (<code>selected</code>, <code>color_picker</code>) opens the Rust code that passes it with <code>data! {}</code> or <code>with_html</code>.</li>
+            </ul>
+            <hr/>
+            <ul>
+              <li><b>Laravel view 快速修正（Alt+Enter）</b>：不存在的 view 可以<b>建立</b>（模板裡與 Rust 的 <code>view("pages.new", ..)</code> 字串都可以）；沒有 handler 傳入的變數可以<b>加入</b> <code>data! {}</code> 或 <code>with_html</code>。</li>
+              <li><b>Laravel view</b>：對變數（<code>selected</code>、<code>color_picker</code>）按 Cmd/Ctrl+點擊，會跳到 Rust 裡用 <code>data! {}</code> 或 <code>with_html</code> 傳入它的那一行。</li>
+            </ul>
+            <h3>1.4.1</h3>
+            <ul>
               <li><b>Fixes an error in RustRover and CLion</b>: "Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)". The Rust integration was missing from 1.4.0, so variables from your Rust code did not work.</li>
               <li><b>Fixes</b> "Read access is allowed from inside read-action only" when a Laravel view uses <code>extends</code>, <code>include</code> or <code>import</code>.</li>
               <li><b>JavaScript and CSS in templates</b>: <code>{{ }}</code> where a value is expected, such as <code>window.locale = {{ locale | tojson }};</code>, no longer shows "Expression expected". This covers every <code>&lt;script type&gt;</code>, <code>&lt;style&gt;</code> and <code>style=""</code>, and JSON-LD with <code>{{ }}</code>.</li>
@@ -91,8 +99,6 @@ intellijPlatform {
             </ul>
             <hr/>
             <ul>
-              <li><b>Laravel view 快速修正（Alt+Enter）</b>：不存在的 view 可以<b>建立</b>（模板裡與 Rust 的 <code>view("pages.new", ..)</code> 字串都可以）；沒有 handler 傳入的變數可以<b>加入</b> <code>data! {}</code> 或 <code>with_html</code>。</li>
-              <li><b>Laravel view</b>：對變數（<code>selected</code>、<code>color_picker</code>）按 Cmd/Ctrl+點擊，會跳到 Rust 裡用 <code>data! {}</code> 或 <code>with_html</code> 傳入它的那一行。</li>
               <li><b>修正 RustRover／CLion 的錯誤</b>：「Cannot create extension (class=com.tera.tera.rust.TeraRustContextProvider)」。1.4.0 漏掉了 Rust 整合，所以來自 Rust 程式碼的變數無法使用。</li>
               <li><b>修正</b> Laravel view 使用 <code>extends</code>、<code>include</code>、<code>import</code> 時出現的「Read access is allowed from inside read-action only」。</li>
               <li><b>模板裡的 JavaScript 與 CSS</b>：<code>{{ }}</code> 出現在需要值的位置（例如 <code>window.locale = {{ locale | tojson }};</code>）不再顯示「Expression expected」，涵蓋各種 <code>&lt;script type&gt;</code>、<code>&lt;style&gt;</code>、<code>style=""</code>，以及含 <code>{{ }}</code> 的 JSON-LD。</li>
