@@ -96,6 +96,7 @@
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
+        <errorHandler implementation="com.intellij.diagnostic.ITNReporter"/>
         <lang.ast.factory language="Tera" implementationClass="com.tera.tera.TeraAstFactory"/>
         <lang.fileViewProviderFactory language="Tera"
             implementationClass="com.tera.tera.TeraFileViewProviderFactory"/>
