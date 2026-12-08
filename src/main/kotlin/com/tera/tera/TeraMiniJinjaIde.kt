@@ -46,8 +46,20 @@ object TeraMiniJinjaIde {
                 if (app == null || vFile == null) emptyList()
                 else (TeraLaravel.viewData(project, app, vFile).flatMap { it.fields } + index.shared).filter { it.name == name }.mapNotNull { it.target }.distinct()
             },
+            callers = { if (app != null && vFile != null) callers(project, app, vFile) else emptyList() },
         )
     }
+
+    private val IMPORT_PATH = Regex("""\{%-?\s*(?:from|import)\s+["']([^"']+)["']""")
+
+    /** The views that `import` or `from .. import` [file], each with the data it gets. */
+    private fun callers(project: com.intellij.openapi.project.Project, app: TeraLaravel.App, file: VirtualFile): List<TeraMacroCaller> =
+        TeraLaravel.viewNames(project, app).mapNotNull { (name, other) ->
+            if (other == file) return@mapNotNull null
+            val text = TeraFiles.textOf(other)
+            val paths = IMPORT_PATH.findAll(text).map { it.groupValues[1] }.filter { file in TeraLaravel.resolve(project, app, it) }.toSet()
+            if (paths.isEmpty()) null else TeraMacroCaller(name, text, TeraLaravel.viewContext(project, app, other), paths, other)
+        }
 
     private fun assets(app: TeraLaravel.App): List<String> {
         val resources = app.root.findChild("resources") ?: return emptyList()
@@ -115,10 +127,52 @@ object TeraMiniJinjaIde {
     fun documentation(file: PsiFile, offset: Int): String? {
         val env = env(file) ?: return null
         return when (val ref = TeraMiniJinjaAnalysis.refAt(file.text, offset, env)) {
-            is TeraMiniJinjaAnalysis.Ref.Builtin -> TeraDocumentation.builtinHtml(ref.ref)
+            is TeraMiniJinjaAnalysis.Ref.Builtin -> TeraDocumentation.builtinHtml(ref.ref, miniJinja = true)
             is TeraMiniJinjaAnalysis.Ref.Variable -> variableHtml(ref)
+            is TeraMiniJinjaAnalysis.Ref.Macro -> macroHtml(ref)
+            is TeraMiniJinjaAnalysis.Ref.Parameter -> parameterHtml(ref)
             null -> null
         }
+    }
+
+    private fun parameterHtml(ref: TeraMiniJinjaAnalysis.Ref.Parameter): String {
+        val m = com.intellij.lang.documentation.DocumentationMarkup.DEFINITION_START
+        val sb = StringBuilder(m).append("<pre>").append(esc(ref.token.text + (ref.type?.let { ": $it" } ?: ""))).append("</pre>")
+            .append(com.intellij.lang.documentation.DocumentationMarkup.DEFINITION_END)
+            .append(com.intellij.lang.documentation.DocumentationMarkup.CONTENT_START)
+            .append("Argument of ${ref.calleeKind} <code>${esc(ref.callee)}</code> – ").append(ref.kind).append(".")
+        ref.doc?.let { sb.append("<p>").append(esc(it).replace(Regex("`([^`]+)`"), "<code>$1</code>")).append("</p>") }
+        return sb.append(com.intellij.lang.documentation.DocumentationMarkup.CONTENT_END).toString()
+    }
+
+    /** `menu_entry(item: MenuItem)`: each parameter with its type when one is known, and its default. */
+    private fun macroSignature(ref: TeraMiniJinjaAnalysis.Ref.Macro): String =
+        ref.def.params.joinToString(", ", "${ref.def.name}(", ")") { p ->
+            val type = ref.params.firstOrNull { it.name == p.name }?.takeIf { it.type != TeraType.Unknown }?.let { it.rustType ?: it.type.display() }
+            p.name + (type?.let { ": $it" } ?: "") + (p.defaultText?.let { " = $it" } ?: "")
+        }
+
+    private fun macroHtml(ref: TeraMiniJinjaAnalysis.Ref.Macro): String {
+        val markup = com.intellij.lang.documentation.DocumentationMarkup.DEFINITION_START
+        val sb = StringBuilder(markup).append("<pre>").append(esc("macro " + macroSignature(ref))).append("</pre>")
+            .append(com.intellij.lang.documentation.DocumentationMarkup.DEFINITION_END)
+            .append(com.intellij.lang.documentation.DocumentationMarkup.CONTENT_START)
+            .append(if (ref.where != null) "Defined in <code>${esc(ref.where)}</code>." else "Defined in this view.")
+            .append(" Call it in <code>{{ }}</code>; it returns the HTML it renders.")
+            .append(com.intellij.lang.documentation.DocumentationMarkup.CONTENT_END)
+        val docs = ref.params.filter { it.doc != null }
+        if (docs.isNotEmpty()) {
+            sb.append(com.intellij.lang.documentation.DocumentationMarkup.SECTIONS_START)
+            for (p in docs) {
+                val type = p.rustType ?: p.type.display()
+                sb.append(com.intellij.lang.documentation.DocumentationMarkup.SECTION_HEADER_START).append(esc("${p.name}: $type"))
+                    .append(com.intellij.lang.documentation.DocumentationMarkup.SECTION_SEPARATOR)
+                    .append(esc(p.doc!!).replace(Regex("`([^`]+)`"), "<code>$1</code>"))
+                    .append(com.intellij.lang.documentation.DocumentationMarkup.SECTION_END)
+            }
+            sb.append(com.intellij.lang.documentation.DocumentationMarkup.SECTIONS_END)
+        }
+        return sb.toString()
     }
 
     fun quickInfo(file: PsiFile, offset: Int): String? {
@@ -126,6 +180,8 @@ object TeraMiniJinjaIde {
         return when (val ref = TeraMiniJinjaAnalysis.refAt(file.text, offset, env)) {
             is TeraMiniJinjaAnalysis.Ref.Builtin -> "(${ref.ref.kind}) ${ref.ref.def.signature()}"
             is TeraMiniJinjaAnalysis.Ref.Variable -> "(${if (ref.owner == null) "variable" else "field"}) ${ref.field.name}: ${ref.field.rustType ?: ref.field.type.display()}"
+            is TeraMiniJinjaAnalysis.Ref.Macro -> "(macro) " + macroSignature(ref)
+            is TeraMiniJinjaAnalysis.Ref.Parameter -> "(parameter of ${ref.callee}) ${ref.token.text}" + (ref.type?.let { ": $it" } ?: "")
             null -> null
         }
     }
@@ -171,11 +227,48 @@ class TeraMiniJinjaGotoHandler : GotoDeclarationHandler {
         val env = TeraMiniJinjaIde.env(here) ?: return null
         val manager = PsiManager.getInstance(project)
         val targets = TeraMiniJinjaAnalysis.definitionsAt(here.text, offset, env).mapNotNull { t ->
+            // No file: a place in this view (a macro of it, a call of one).
+            if (t.element == null && t.file == null && t.offset >= 0) return@mapNotNull here.findElementAt(t.offset)
             t.element ?: t.file?.let { f: VirtualFile ->
                 val psi = manager.findFile(f)?.let { it.viewProvider.getPsi(TeraLanguage) ?: it } ?: return@mapNotNull null
                 if (t.offset < 0) psi else psi.findElementAt(t.offset)
             }
         }
         return targets.takeIf { it.isNotEmpty() }?.toTypedArray()
+    }
+}
+
+/** Gutter icon on a macro of a Laravel view: its usages, here and in the views that import it. */
+class TeraMacroLineMarkerProvider : com.intellij.codeInsight.daemon.RelatedItemLineMarkerProvider() {
+
+    override fun collectNavigationMarkers(element: PsiElement, result: MutableCollection<in com.intellij.codeInsight.daemon.RelatedItemLineMarkerInfo<*>>) {
+        if (element.firstChild != null) return
+        val file = element.containingFile ?: return
+        if (file.language != TeraLanguage || !TeraModes.isLaravel(file)) return
+        val start = element.textRange.startOffset
+        val def = definitions(file)[start] ?: return
+        val env = TeraMiniJinjaIde.env(file) ?: return
+        val usages = TeraMiniJinjaAnalysis.macroUsages(TeraMiniJinjaAnalysis.liveBlocks(file.text), env, def)
+        if (usages.isEmpty()) return
+        val project = element.project
+        val here = file.originalFile.virtualFile
+        result.add(
+            com.intellij.codeInsight.navigation.NavigationGutterIconBuilder.create(com.intellij.icons.AllIcons.Gutter.ImplementedMethod)
+                .setTargets(com.intellij.openapi.util.NotNullLazyValue.lazy {
+                    usages.mapNotNull { u -> (u.file ?: here)?.let { TeraUsages.elementAt(project, it, u.range.startOffset) } }
+                })
+                .setTooltipText("${usages.size} usage${if (usages.size == 1) "" else "s"} of macro $def")
+                .setPopupTitle("Usages of macro $def")
+                .setCellRenderer(teraUsageRenderer)
+                .createLineMarkerInfo(element),
+        )
+    }
+
+    /** Macro names by the offset of the name in their definition. */
+    private fun definitions(file: PsiFile): Map<Int, String> = CachedValuesManager.getCachedValue(file) {
+        CachedValueProvider.Result.create(
+            TeraSymbolScanner.symbols(TeraMiniJinjaAnalysis.liveBlocks(file.text)).macros.associate { it.nameRange.startOffset to it.name },
+            file,
+        )
     }
 }

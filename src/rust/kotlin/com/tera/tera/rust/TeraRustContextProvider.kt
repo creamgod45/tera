@@ -5,6 +5,7 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.FilenameIndex
 import com.intellij.psi.search.GlobalSearchScope
@@ -16,6 +17,7 @@ import com.tera.tera.TeraContextProvider
 import com.tera.tera.TeraFiles
 import com.tera.tera.TeraCustomBuiltin
 import com.tera.tera.TeraContextResult
+import com.tera.tera.TeraExpressionType
 import com.tera.tera.TeraField
 import com.tera.tera.TeraType
 import org.rust.lang.core.psi.RsArrayType
@@ -38,6 +40,7 @@ import org.rust.lang.core.psi.RsTypeReference
 import org.rust.lang.core.psi.RsValueParameter
 import org.rust.lang.core.psi.RsPathExpr
 import org.rust.lang.core.psi.RsPatBinding
+import org.rust.lang.core.macros.findExpansionElementOrSelf
 import org.rust.lang.core.macros.findMacroCallExpandedFrom
 import org.rust.lang.core.psi.RsStructItem
 import org.rust.lang.core.psi.RsStructLiteral
@@ -86,6 +89,24 @@ class TeraRustContextProvider : TeraContextProvider {
 
     override fun customBuiltins(project: Project): List<TeraCustomBuiltin> =
         if (DumbService.isDumb(project)) emptyList() else RustCustomBuiltins.find(project)
+
+    override fun expressionType(file: PsiFile, offset: Int): TeraExpressionType? {
+        if (DumbService.isDumb(file.project)) return null
+        // In a function under an attribute macro (`#[middleware]`) only the expansion has types: read it there.
+        val leaf = file.findElementAt(offset)?.findExpansionElementOrSelf() ?: return null
+        val start = leaf.textRange.startOffset
+        var expr = PsiTreeUtil.getParentOfType(leaf, RsExpr::class.java, false) ?: return null
+        // `items.clone()` starts where `items` does: take the whole argument, not its first part.
+        while (true) {
+            val parent = expr.parent as? RsExpr ?: break
+            if (parent.textRange.startOffset != start) break
+            expr = parent
+        }
+        val ty = RustTypes.typeOf(expr) ?: return null
+        val type = RustTypes.toTera(ty, 0, emptySet())
+        val written = RustTypes.render(ty)
+        return if (type == TeraType.Unknown && written == null) null else TeraExpressionType(type, written)
+    }
 
     /** Rocket names a template by its path below `templates/`, without any extension. */
     internal fun templateName(template: VirtualFile): String {
@@ -336,6 +357,29 @@ internal object RustTypes {
 
     fun typeOf(e: RsExpr): Ty? = try { e.type } catch (ex: ProcessCanceledException) { throw ex } catch (ex: Exception) { null }
 
+    /** Allocator and hasher parameters a user never writes (`Vec<T, Global>`, `HashMap<K, V, RandomState>`). */
+    private val IMPLICIT_ARGUMENTS = setOf("Global", "RandomState")
+
+    /** [ty] as Rust code writes it, e.g. `Vec<MenuItem>`; null for types this does not spell out (generics, closures, ...). */
+    fun render(ty: Ty?): String? = when (ty) {
+        null -> null
+        is TyRef -> render(ty.referenced)?.let { "&$it" }
+        is TyBool -> "bool"
+        is TyStr -> "str"
+        is TyChar -> "char"
+        is TyInteger -> ty.name
+        is TyFloat -> ty.name
+        is TySlice -> render(ty.elementType)?.let { "[$it]" }
+        is TyArray -> render(ty.base)?.let { "[$it]" }
+        is TyTuple -> ty.types.map { render(it) ?: return null }.joinToString(", ", "(", ")")
+        is TyAdt -> {
+            val name = ty.item.name ?: return null
+            val args = ty.typeArguments.filter { (it as? TyAdt)?.item?.name !in IMPLICIT_ARGUMENTS }.map { render(it) ?: return null }
+            if (args.isEmpty()) name else args.joinToString(", ", "$name<", ">")
+        }
+        else -> null
+    }
+
     fun struct(ty: Ty?): StructInfo? = unwrap(ty)?.let { adt ->
         if (isFormContext(adt)) return StructInfo(FORM_CONTEXT, true)
         val item = adt.item as? RsStructItem ?: return null
@@ -505,6 +549,7 @@ internal object RustTypes {
         TeraType.Unknown -> 1
         is TeraType.Scalar -> 0
         is TeraType.ArrayOf -> unknowns(t.element)
+        is TeraType.IteratorOf -> unknowns(t.element)
         is TeraType.MapOf -> unknowns(t.value)
         is TeraType.Tuple -> t.elements.sumOf(::unknowns)
         is TeraType.Struct -> 0
@@ -836,7 +881,7 @@ internal object RustReturns {
 
     private fun kind(t: TeraType): String = when (t) {
         is TeraType.Scalar -> t.name
-        is TeraType.ArrayOf, is TeraType.Tuple -> "array"
+        is TeraType.ArrayOf, is TeraType.Tuple, is TeraType.IteratorOf -> "array"
         is TeraType.MapOf, is TeraType.Struct -> "map"
         TeraType.Unknown -> "any"
     }

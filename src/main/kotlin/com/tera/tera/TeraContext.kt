@@ -23,10 +23,17 @@ sealed interface TeraType {
     data class Tuple(val elements: List<TeraType>) : TeraType
     class Struct(val name: String, val fields: List<TeraField>) : TeraType
 
+    /**
+     * A lazy sequence, e.g. what MiniJinja's `list + list` gives: a loop can go over it, but a function that takes a
+     * list refuses it until `| list` makes one.
+     */
+    data class IteratorOf(val element: TeraType) : TeraType
+
     fun display(): String = when (this) {
         Unknown -> "any"
         is Scalar -> name
         is ArrayOf -> "array<${element.display()}>"
+        is IteratorOf -> "iterator<${element.display()}>"
         is MapOf -> "map<${value.display()}>"
         is Tuple -> elements.joinToString(", ", "(", ")") { it.display() }
         is Struct -> name
@@ -59,12 +66,18 @@ class TeraContextResult(
     val fallback: Boolean = false,
 )
 
+/** What a template sees of a Rust value ([type]) and how the Rust code writes its type ([rustType], e.g. `Vec<MenuItem>`). */
+class TeraExpressionType(val type: TeraType, val rustType: String?)
+
 /** Supplies the render context of a template, e.g. by reading the Rust code that renders it. */
 interface TeraContextProvider {
     fun resolve(project: Project, template: VirtualFile): TeraContextResult?
 
     /** Functions, filters and tests the project registers with the template engine. */
     fun customBuiltins(project: Project): List<TeraCustomBuiltin> = emptyList()
+
+    /** The type of the Rust expression that starts at [offset] of [file], e.g. the value of `view::share("menu", items)`. */
+    fun expressionType(file: PsiFile, offset: Int): TeraExpressionType? = null
 
     companion object {
         val EP: ExtensionPointName<TeraContextProvider> = ExtensionPointName.create("com.tera.contextProvider")
@@ -148,6 +161,19 @@ object TeraContexts {
                 } + (if (TeraZola.isZolaProject(project)) TeraZola.builtins else emptyList()),
                 PsiModificationTracker.MODIFICATION_COUNT,
             )
+        }
+
+    /** The first provider's type for the Rust expression at [offset] of [file]; null without the Rust plugin or when unknown. */
+    fun expressionType(file: PsiFile, offset: Int): TeraExpressionType? =
+        providers().firstNotNullOfOrNull { p ->
+            try {
+                p.expressionType(file, offset)
+            } catch (e: ProcessCanceledException) {
+                throw e
+            } catch (e: Throwable) {
+                LOG.warn("Tera context provider ${p.javaClass.name} failed", e)
+                null
+            }
         }
 
     fun merge(results: List<TeraContextResult>, forceIncomplete: Boolean = false): TeraContextResult? {

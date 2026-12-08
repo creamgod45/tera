@@ -10,6 +10,33 @@ pull request 1 into `dev`); commits are given by their short hash.
 - Laravel views: variables shared with every view are known. `laravel::view::share("menu", ..)` in a middleware (the way to
   share a value computed per request) and `views.share("support_email", ..)` in `with_views` get completion and hover in all
   views, are no longer offered as "Pass to the view", and Cmd/Ctrl+click on them opens the `share(..)` call.
+- Laravel views: a shared variable has the type of the value passed to `share(..)` (RustRover / CLion). `menu` shared as
+  `share("menu", items)` with `items: Vec<MenuItem>` shows `menu: Vec<MenuItem>` instead of `any`, and `item.` in
+  `{% for item in menu %}` completes the fields of `MenuItem`.
+- Laravel views: macros and the names a view binds itself have hover. A macro (its definition, a `from .. import` and a
+  call) shows `macro menu_entry(item: MenuItem)` and where it is defined. Macro parameters get the type of what the calls
+  pass, also from the views that import the macro file (`menu_component(menu)` in `dashboard.html` types `items`); a
+  `for` variable is an element of what it loops over; `{% set %}` takes the type of its value. Their fields hover and
+  complete (`item.children: Vec<MenuItem>`), and `name=` in a call is no longer taken for a variable.
+- Laravel views: hovering `name` in `f(name=..)` shows that parameter of the function, filter or macro: its type, whether
+  it is required, its default and whether it is passed by keyword. Functions registered with `add_function` get argument
+  types from the Rust code (`url: &str` is `str`, `kwargs.get::<Option<bool>>("open")` is `bool`, a value handed to
+  `html_seq` is `list<html>`).
+- Laravel views: `namespace(..)`, list literals, `+`, `| list` and macro calls have types. `ns.links` set to
+  `ns.links + [..]` in a loop is an `iterator<html>`, and its hover says why and to pass `| list` where a list is
+  needed. Passing such an iterator for an argument that takes a list (`items=` of `cg_dropdown_menu`) is a warning
+  with the fix "Add '| list'": MiniJinja refuses it when rendering ("參數必須是序列（list）").
+- Laravel views: macros navigate both ways. Cmd/Ctrl+click on a call of a macro of the same view (`menu_entry(child)`)
+  goes to its definition; on the name in `{% macro name(..) %}` it lists the calls, in this view and in the views that
+  import it; and the definition has a gutter icon "N usages of macro name".
+- Error reporting: an exception or IDE freeze caused by Tera can be sent with "Report to JetBrains" (the platform's own
+  reporter, no API key or account needed).
+
+### Fixed
+
+- Laravel views: the arguments of a MiniJinja, Laravel or registered function were all listed as "positional argument",
+  some twice (`color – positional argument – keyword argument`). They now read `required, positional` or
+  `optional, default [], keyword`.
 - Laravel views: Cmd/Ctrl+click on a variable of the view (`selected`, `color_picker`) opens the Rust code that passes it,
   `data! { selected => .. }` or `.with_html("color_picker", ..)`, also when it is added in a later statement. When several
   handlers pass the same name, the IDE lists them. Without the Rust plugin the file opens at the right line too.
