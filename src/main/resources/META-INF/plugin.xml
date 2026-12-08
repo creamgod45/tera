@@ -106,6 +106,21 @@
         <fileTypeOverrider implementation="com.tera.tera.TeraLaravelFileTypeOverrider"/>
         <annotator language="Tera" implementationClass="com.tera.tera.TeraMiniJinjaAnnotator"/>
 
+        <!-- Rust: view("not.there", ..) offers to create the view -->
+        <annotator language="Rust" implementationClass="com.tera.tera.TeraRustViewAnnotator"/>
+
+        <!-- Laravel views: Alt+Enter on a variable no handler passes puts it into view(.., data!) or with_html -->
+        <intentionAction>
+            <language>Tera</language>
+            <className>com.tera.tera.TeraPassVariableDataIntention</className>
+            <category>Tera</category>
+        </intentionAction>
+        <intentionAction>
+            <language>Tera</language>
+            <className>com.tera.tera.TeraPassVariableHtmlIntention</className>
+            <category>Tera</category>
+        </intentionAction>
+
         <!-- JSON injected into <script type="application/ld+json"> in a template: no syntax errors where {{ }} was cut out -->
         <highlightErrorFilter implementation="com.tera.tera.TeraInjectedErrorFilter"/>
         <gotoDeclarationHandler implementation="com.tera.tera.TeraMiniJinjaGotoHandler"/>

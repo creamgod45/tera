@@ -41,6 +41,11 @@ object TeraMiniJinjaIde {
             viewNames = { app?.let { TeraLaravel.viewNames(project, it).map { p -> p.first } }.orEmpty() },
             routes = { index.routes },
             assets = { app?.let(::assets).orEmpty() },
+            viewPlace = { name -> app?.let { TeraLaravel.placeFor(project, it, name) } },
+            variableTargets = { name ->
+                if (app == null || vFile == null) emptyList()
+                else TeraLaravel.viewData(project, app, vFile).flatMap { d -> d.fields.filter { it.name == name }.mapNotNull { it.target } }.distinct()
+            },
         )
     }
 
@@ -65,8 +70,16 @@ object TeraMiniJinjaIde {
             .mapNotNull { b -> b.tokens.getOrNull(1)?.takeIf { it.type == TeraTokenTypes.STRING }?.let { TeraSymbolScanner.unquote(it.text) } }
             .toSet()
         val resolved = names.associateWith { env.templates(it) }
-        return TeraMiniJinjaEnv(custom = env.custom, context = env.context, templates = { resolved[it] })
+        val places = names.filter { resolved[it]?.isEmpty() == true }.associateWith { env.viewPlace(it) }
+        return TeraMiniJinjaEnv(
+            custom = env.custom, context = env.context, templates = { resolved[it] }, variableTargets = env.variableTargets,
+            viewPlace = { places[it] },
+        )
     }
+
+    /** The variable under [offset] that the view uses and nothing defines or passes, or null. */
+    fun unknownVariable(file: PsiFile, offset: Int): String? =
+        env(file)?.let { TeraMiniJinjaAnalysis.unknownVariableAt(file.text, offset, it) }
 
     fun isLaravel(file: PsiFile?): Boolean = file != null && file.viewProvider.baseLanguage == TeraLanguage && TeraModes.isLaravel(file)
 
