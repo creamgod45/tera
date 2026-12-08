@@ -104,4 +104,30 @@ class TeraLaravelViewDataTest : BasePlatformTestCase() {
         assertEquals(emptyList<String>(), targets("local"))                            // set in the template
         assertEquals(emptyList<String>(), targets("color", 0))                         // `color=` names an argument
     }
+
+    /** `view::share` in a middleware and `views.share` in `with_views` reach every view, even one no handler renders. */
+    fun testSharedVariablesAreKnownToEveryView() {
+        myFixture.addFileToProject("Cargo.toml", "[package]\nname = \"x\"\n\n[dependencies]\nlaravel-rust = \"0.1\"\n")
+        myFixture.addFileToProject("src/http/view_compose/menu.rs", """
+            #[middleware]
+            pub async fn share_menu(request: Request, next: Next) -> laravel::Result<Response> {
+                let items = build(request.uri().path());
+                laravel::view::share("menu", items);
+                Ok(next.run(request).await)
+            }
+        """.trimIndent())
+        myFixture.addFileToProject("src/app.rs", """
+            pub fn configure() {
+                Application::configure().with_views(|views, config| {
+                    views.share("support_email", config.mail.from.email());
+                })
+            }
+        """.trimIndent())
+        val file = myFixture.addFileToProject("resources/views/pages/none.html", "<p>{{ menu }} {{ support_email }}</p>")
+        val env = TeraMiniJinjaIde.env(file)!!
+        assertEquals(listOf("menu", "support_email"), env.context?.variables?.map { it.name }.orEmpty().sorted())
+        assertNull(TeraMiniJinjaAnalysis.unknownVariableAt(file.text, file.text.indexOf("menu") + 1, env))
+        // Go to Declaration lands on the share call.
+        assertEquals(1, env.variableTargets("menu").size)
+    }
 }

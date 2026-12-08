@@ -44,7 +44,7 @@ object TeraMiniJinjaIde {
             viewPlace = { name -> app?.let { TeraLaravel.placeFor(project, it, name) } },
             variableTargets = { name ->
                 if (app == null || vFile == null) emptyList()
-                else TeraLaravel.viewData(project, app, vFile).flatMap { d -> d.fields.filter { it.name == name }.mapNotNull { it.target } }.distinct()
+                else (TeraLaravel.viewData(project, app, vFile).flatMap { it.fields } + index.shared).filter { it.name == name }.mapNotNull { it.target }.distinct()
             },
         )
     }
