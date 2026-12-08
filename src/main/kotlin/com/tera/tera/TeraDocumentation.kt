@@ -172,7 +172,21 @@ object TeraDocumentation {
         return sb.toString()
     }
 
-    fun builtinHtml(ref: BuiltinRef): String {
+    /**
+     * How an argument is passed, e.g. `required, positional` or `optional, default <code>[]</code>, keyword`. MiniJinja
+     * ([miniJinja]) takes any argument by keyword, so there only required/optional and what [BuiltinParam.keyword] says.
+     */
+    fun argumentKind(def: BuiltinDef, p: BuiltinParam, miniJinja: Boolean): String {
+        if (!miniJinja && def.positional) return "positional argument"
+        val need = when {
+            p.required -> "required"
+            p.default != null -> "optional, default <code>${esc(p.default)}</code>"
+            else -> "optional"
+        }
+        return need + when (p.keyword) { true -> ", keyword"; false -> ", positional"; null -> "" }
+    }
+
+    fun builtinHtml(ref: BuiltinRef, miniJinja: Boolean = false): String {
         val def = ref.def
         val sb = StringBuilder()
         sb.append(DocumentationMarkup.DEFINITION_START).append("<pre>(").append(ref.kind).append(") ")
@@ -185,16 +199,11 @@ object TeraDocumentation {
         if (def.params.isNotEmpty()) {
             val body = StringBuilder()
             for (p in def.params) {
-                body.append("<p><code>").append(esc(p.name)).append("</code> – ")
-                body.append(
-                    when {
-                        def.positional -> "positional argument"
-                        p.required -> "required"
-                        p.default != null -> "optional, default <code>${esc(p.default)}</code>"
-                        else -> "optional"
-                    },
-                )
-                body.append(" – ").append(esc(p.doc)).append("</p>")
+                body.append("<p><code>").append(esc(p.name)).append("</code>")
+                p.type?.let { body.append(": <code>").append(esc(it)).append("</code>") }
+                body.append(" – ").append(argumentKind(def, p, miniJinja))
+                if (p.doc.isNotBlank()) body.append(" – ").append(esc(p.doc))
+                body.append("</p>")
             }
             section(sb, "Arguments:", body.toString())
         } else {

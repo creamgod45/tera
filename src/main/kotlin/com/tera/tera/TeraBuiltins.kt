@@ -1,7 +1,18 @@
 package com.tera.tera
 
-/** One argument of a built-in function, filter or test. [default] is shown as written, e.g. `0` or `""`. */
-class BuiltinParam(val name: String, val required: Boolean, val default: String?, val doc: String)
+/**
+ * One argument of a built-in function, filter or test. [default] is shown as written, e.g. `0` or `""`. [type] is what
+ * a template passes (`str`, `list<html>`) when known; [keyword] is true for a keyword-only argument, false for a
+ * positional one, null when that is not known.
+ */
+class BuiltinParam(
+    val name: String,
+    val required: Boolean,
+    val default: String?,
+    val doc: String,
+    val type: String? = null,
+    val keyword: Boolean? = null,
+)
 
 /**
  * A function, filter or test that Tera itself provides (names and arguments are fixed by the engine,

@@ -76,7 +76,7 @@ object TeraTypeRules {
         is TeraType.Scalar -> when (t.name) { "string" -> "string"; "number" -> "number"; "bool" -> "bool"; else -> null }
         is TeraType.ArrayOf, is TeraType.Tuple -> "array"
         is TeraType.MapOf, is TeraType.Struct -> "map"
-        TeraType.Unknown -> null
+        TeraType.Unknown, is TeraType.IteratorOf -> null
     }
 
     /** An inferred `number` may be an integer or a float; everything else must match exactly. */

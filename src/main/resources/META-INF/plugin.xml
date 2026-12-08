@@ -196,6 +196,10 @@
         <codeInsight.lineMarkerProvider language="Tera"
                                         implementationClass="com.tera.tera.TeraComponentLineMarkerProvider"/>
 
+        <!-- Gutter: usages of a macro of a Laravel view on its definition -->
+        <codeInsight.lineMarkerProvider language="Tera"
+                                        implementationClass="com.tera.tera.TeraMacroLineMarkerProvider"/>
+
         <!-- 悬停 / Quick Documentation：宏签名、参数、说明注释 -->
         <lang.documentationProvider language="Tera"
                                     implementationClass="com.tera.tera.TeraDocumentationProvider"/>

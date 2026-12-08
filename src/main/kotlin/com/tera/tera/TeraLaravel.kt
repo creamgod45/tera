@@ -195,7 +195,9 @@ object TeraLaravel {
     }
 
     fun index(project: Project): Index = CachedValuesManager.getManager(project).getCachedValue(project) {
-        CachedValueProvider.Result.create(buildIndex(project), PsiModificationTracker.MODIFICATION_COUNT)
+        // Also when indexing ends: types of shared values cannot be read while it runs.
+        CachedValueProvider.Result.create(buildIndex(project), PsiModificationTracker.MODIFICATION_COUNT,
+            com.intellij.openapi.project.DumbService.getInstance(project).modificationTracker)
     }
 
     /** A PSI leaf longer than this is not a precise place to open (plain text is one leaf for the whole file). */
@@ -242,7 +244,10 @@ object TeraLaravel {
                 val rust = rustFile
                 val at = m.groups[1]!!.range.first
                 val target = rust?.let { r -> r.findElementAt(at)?.takeIf { it.textLength <= MAX_LEAF } ?: TeraRustLocation(r, at, k) }
-                shared.putIfAbsent(k, TeraField(k, TeraType.Unknown, null, "shared with every view by `share(\"$k\", ..)` in ${file.name}", target))
+                val value = (m.range.last + 1 until text.length).firstOrNull { !text[it].isWhitespace() }
+                val typed = if (rust != null && value != null && k !in shared) TeraContexts.expressionType(rust, value) else null
+                shared.putIfAbsent(k, TeraField(k, typed?.type ?: TeraType.Unknown, typed?.rustType,
+                    "shared with every view by `share(\"$k\", ..)` in ${file.name}", target))
             }
             for (m in VIEW_CALL.findAll(text)) {
                 // Every place that passes a name is kept, so Go to Declaration can offer them all; the first one is what hover shows.
@@ -432,7 +437,13 @@ object TeraLaravel {
             .joinToString("\n") { it.removePrefix("///").removePrefix(" ") }.trim()
         val fnOffset = fn.range.first + fn.value.indexOf("fn ") + 3
         val fromDoc = DOC_SIGNATURE.find(doc)?.takeIf { it.groupValues[1] == name }?.let { docParams(it.groupValues[2]) }
-        val params = fromDoc ?: rustParams(fn.groupValues[2], kind)
+        val body = text.indexOf('{', fn.range.last).takeIf { it >= 0 }?.let { open ->
+            matchingClose(text, open).takeIf { it > open }?.let { text.substring(open, it + 1) }
+        }.orEmpty()
+        val types = argumentTypes(fn.groupValues[2], body)
+        val params = (fromDoc ?: rustParams(fn.groupValues[2], kind)).map { p ->
+            types[p.name]?.let { BuiltinParam(p.name, p.required, p.default, p.doc, it, p.keyword) } ?: p
+        }
         val summary = doc.lines().firstOrNull { it.isNotBlank() && !DOC_SIGNATURE.matches(it.trim()) }?.trim()
         return BuiltinDef(
             name, summary?.removeSuffix(".") ?: "registered in $source", params,
@@ -446,8 +457,59 @@ object TeraLaravel {
         if (p.isEmpty() || p == "..") return@mapNotNull null
         val name = p.substringBefore('=').trim().removePrefix("*")
         if (!Regex("""[A-Za-z_]\w*""").matches(name)) return@mapNotNull null
-        if ('=' in p) BuiltinParam(name, false, p.substringAfter('=').trim().ifEmpty { null }, "keyword argument")
-        else BuiltinParam(name, true, null, "positional argument")
+        if ('=' in p) BuiltinParam(name, false, p.substringAfter('=').trim().ifEmpty { null }, "", keyword = true)
+        else BuiltinParam(name, true, null, "", keyword = false)
+    }
+
+    private val KWARG = Regex("""(?:Some\(\s*(\w+)\s*\)\s*=\s*|let\s+(?:mut\s+)?(\w+)\s*(?::[^=]+)?=\s*)?kwargs\s*\.\s*get::<(.+?)>\(\s*"(\w+)"\s*\)""")
+
+    /** Helpers of cg-component's `jinja.rs` that say more about an argument than its Rust type does. */
+    private val HELPERS = mapOf("html_seq" to "list<html>", "string_seq" to "list<str>", "seq_items" to "list", "content" to "str | html", "attributes" to "map")
+
+    /**
+     * What a template passes for each argument of a registered function: from the Rust type of a parameter
+     * (`url: &str`) or of `kwargs.get::<Option<&str>>("color")`, refined by the helper it goes to (`html_seq(&items)`).
+     */
+    private fun argumentTypes(params: String, body: String): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        fun refined(binding: String?, rust: String): String? {
+            if (binding != null) HELPERS.entries.firstOrNull { (helper, _) -> Regex("""\b$helper\(\s*&?\s*${Regex.escape(binding)}\b""").containsMatchIn(body) }?.let { return it.value }
+            return templateType(rust)
+        }
+        for (raw in splitTop(params)) {
+            val name = raw.substringBefore(':').trim().removePrefix("mut ").trim().trimStart('_')
+            val rust = raw.substringAfter(':', "").trim()
+            if (name.isEmpty() || rust.isEmpty() || "Kwargs" in rust || "State" in rust) continue
+            refined(name, rust)?.let { out[name] = it }
+        }
+        for (m in KWARG.findAll(body)) {
+            val binding = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { null }
+            val name = m.groupValues[4]
+            // `attributes(kwargs.get::<Option<Value>>("attrs")?)`: the value goes straight into the helper.
+            val direct = HELPERS.entries.firstOrNull { (helper, _) -> body.substring(0, m.range.first).trimEnd().endsWith("$helper(") }?.value
+            (direct ?: refined(binding, m.groupValues[3]))?.let { out.putIfAbsent(name, it) }
+        }
+        return out
+    }
+
+    /** `Option<&str>` → `str`, `bool` → `bool`, `Value` → `any`: a Rust argument type as a template sees it. */
+    private fun templateType(rust: String): String? {
+        var t = rust.trim()
+        while (true) {
+            t = when {
+                t.startsWith("Option<") && t.endsWith(">") -> t.removePrefix("Option<").removeSuffix(">").trim()
+                t.startsWith("&") -> t.removePrefix("&").removePrefix("'_").removePrefix("mut ").trim()
+                else -> break
+            }
+        }
+        return when {
+            t == "str" || t == "String" || t.startsWith("Cow<") -> "str"
+            t == "bool" -> "bool"
+            Regex("""[iu](8|16|32|64|128|size)|f32|f64""").matches(t) -> "number"
+            t == "Value" -> "any"
+            t.startsWith("Vec<") -> templateType(t.removePrefix("Vec<").removeSuffix(">"))?.let { "list<$it>" } ?: "list"
+            else -> null
+        }
     }
 
     /** Parameters of a Rust function or closure, without what MiniJinja passes itself (`&State`, `Kwargs`). */
