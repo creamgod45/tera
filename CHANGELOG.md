@@ -7,6 +7,9 @@ pull request 1 into `dev`); commits are given by their short hash.
 
 ### New
 
+- Laravel views: variables shared with every view are known. `laravel::view::share("menu", ..)` in a middleware (the way to
+  share a value computed per request) and `views.share("support_email", ..)` in `with_views` get completion and hover in all
+  views, are no longer offered as "Pass to the view", and Cmd/Ctrl+click on them opens the `share(..)` call.
 - Laravel views: Cmd/Ctrl+click on a variable of the view (`selected`, `color_picker`) opens the Rust code that passes it,
   `data! { selected => .. }` or `.with_html("color_picker", ..)`, also when it is added in a later statement. When several
   handlers pass the same name, the IDE lists them. Without the Rust plugin the file opens at the right line too.
