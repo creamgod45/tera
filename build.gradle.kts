@@ -81,11 +81,13 @@ intellijPlatform {
         changeNotes = """
             <h3>1.4.2</h3>
             <ul>
+              <li><b>Laravel views, shared variables</b>: <code>view::share("menu", ..)</code> in a middleware and <code>views.share(..)</code> in <code>with_views</code> are known to every view, with Cmd/Ctrl+click to the <code>share</code> call.</li>
               <li><b>Laravel views, quick fixes (Alt+Enter)</b>: <b>Create view</b> for a view that does not exist (in a template, and in the Rust string of <code>view("pages.new", ..)</code>); <b>Pass 'x' to the view</b> for a variable no handler passes, into <code>data! {}</code> or as <code>with_html</code>.</li>
               <li><b>Laravel views</b>: Cmd/Ctrl+click on a variable (<code>selected</code>, <code>color_picker</code>) opens the Rust code that passes it with <code>data! {}</code> or <code>with_html</code>.</li>
             </ul>
             <hr/>
             <ul>
+              <li><b>Laravel view 共用變數</b>：middleware 裡的 <code>view::share("menu", ..)</code> 與 <code>with_views</code> 裡的 <code>views.share(..)</code> 所有 view 都認得，可 Cmd/Ctrl+點擊跳到 <code>share</code>。</li>
               <li><b>Laravel view 快速修正（Alt+Enter）</b>：不存在的 view 可以<b>建立</b>（模板裡與 Rust 的 <code>view("pages.new", ..)</code> 字串都可以）；沒有 handler 傳入的變數可以<b>加入</b> <code>data! {}</code> 或 <code>with_html</code>。</li>
               <li><b>Laravel view</b>：對變數（<code>selected</code>、<code>color_picker</code>）按 Cmd/Ctrl+點擊，會跳到 Rust 裡用 <code>data! {}</code> 或 <code>with_html</code> 傳入它的那一行。</li>
             </ul>

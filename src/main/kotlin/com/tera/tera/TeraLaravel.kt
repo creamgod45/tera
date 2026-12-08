@@ -188,6 +188,8 @@ object TeraLaravel {
         val namespaces: Map<String, List<VirtualFile>>,
         val viewData: List<ViewData>,
         val routes: List<Route>,
+        /** Variables shared with every view: `view::share("menu", ..)` in a middleware, `views.share(..)` in `with_views`. */
+        val shared: List<TeraField> = emptyList(),
     ) {
         companion object { val EMPTY = Index(emptyList(), emptyMap(), emptyList(), emptyList()) }
     }
@@ -202,6 +204,7 @@ object TeraLaravel {
     private val REGISTER = Regex("""\.add_(function|filter|test)\(\s*"([A-Za-z_]\w*)"\s*,\s*""")
     private val NAMESPACE = Regex("""\.namespace\(\s*"([\w\-]+)"\s*,\s*(?:(?:laravel::)?embed!\(\s*)?"([^"]+)"""")
     private val VIEW_CALL = Regex("""\bview\(\s*"([^"]+)"\s*,\s*""")
+    private val SHARE = Regex("""(?:\bview::share|\.share)\(\s*"([A-Za-z_]\w*)"\s*,""")
     private val WITH_HTML = Regex("""\.with_html\(\s*"([A-Za-z_]\w*)"""")
     private val HANDLER_FN = Regex("""(?m)^\s*pub\s+(?:async\s+)?fn\s+([a-z_]\w*)\s*(?:<[^>]*>)?\(([^)]*)\)""")
 
@@ -212,6 +215,7 @@ object TeraLaravel {
         val namespaces = linkedMapOf<String, MutableList<VirtualFile>>()
         val viewData = mutableListOf<ViewData>()
         val routes = mutableListOf<Route>()
+        val shared = linkedMapOf<String, TeraField>()
         val psi = PsiManager.getInstance(project)
         for (file in sources) {
             val text = TeraFiles.textOf(file)
@@ -233,6 +237,13 @@ object TeraLaravel {
                 base.findFileByRelativePath(dir)?.takeIf { it.isDirectory }?.let { namespaces.getOrPut(m.groupValues[1]) { mutableListOf() }.add(it) }
             }
             val rustFile by lazy { psi.findFile(file) }
+            for (m in SHARE.findAll(text)) {
+                val k = m.groupValues[1]
+                val rust = rustFile
+                val at = m.groups[1]!!.range.first
+                val target = rust?.let { r -> r.findElementAt(at)?.takeIf { it.textLength <= MAX_LEAF } ?: TeraRustLocation(r, at, k) }
+                shared.putIfAbsent(k, TeraField(k, TeraType.Unknown, null, "shared with every view by `share(\"$k\", ..)` in ${file.name}", target))
+            }
             for (m in VIEW_CALL.findAll(text)) {
                 // Every place that passes a name is kept, so Go to Declaration can offer them all; the first one is what hover shows.
                 val fields = mutableListOf<TeraField>()
@@ -275,7 +286,7 @@ object TeraLaravel {
                 }
             }
         }
-        return Index(registered, namespaces, viewData, routes)
+        return Index(registered, namespaces, viewData, routes, shared.values.toList())
     }
 
     private fun handlersDir(app: App): VirtualFile? = app.root.findFileByRelativePath("src/http/handlers")?.takeIf { it.isDirectory }
@@ -482,10 +493,12 @@ object TeraLaravel {
 
     fun viewContext(project: Project, app: App, file: VirtualFile): TeraContextResult? {
         val data = viewData(project, app, file)
-        if (data.isEmpty()) return null
+        val shared = index(project).shared
+        if (data.isEmpty() && shared.isEmpty()) return null
         val byName = linkedMapOf<String, TeraField>()
         data.forEach { d -> d.fields.forEach { byName.putIfAbsent(it.name, it) } }
-        return TeraContextResult(byName.values.toList(), complete = false, sources = data.map { it.file.name }.distinct())
+        shared.forEach { byName.putIfAbsent(it.name, it) }
+        return TeraContextResult(byName.values.toList(), complete = false, sources = (data.map { it.file.name } + shared.mapNotNull { it.target?.containingFile?.name }).distinct())
     }
 }
 
